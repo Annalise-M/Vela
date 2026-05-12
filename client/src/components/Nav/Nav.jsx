@@ -12,6 +12,11 @@ function Nav() {
           </NavLink>
         </li>
         <li>
+          <NavLink to="/tracking" className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}>
+            Tracking
+          </NavLink>
+        </li>
+        <li>
           <NavLink to="/history" className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}>
             History
           </NavLink>

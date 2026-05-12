@@ -2,6 +2,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { store } = require('../routes/auth');
+const { updateShopPulse, upsertListingPulse, achieveMilestone } = require('../db/database');
 
 const client = new Anthropic();
 
@@ -98,7 +99,67 @@ async function generateBrief({ screenshotAnalysis }) {
 
   briefHistory.push(brief);
 
+  // --- Update tracking data after brief generation ---
+  updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief });
+
   return brief;
+}
+
+function updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief }) {
+  try {
+    const pulseUpdate = { last_brief_date: brief.date };
+
+    // Update shop pulse from screenshot data
+    if (screenshotAnalysis) {
+      if (screenshotAnalysis.traffic?.totalVisits != null) {
+        pulseUpdate.visits_30d = screenshotAnalysis.traffic.totalVisits;
+      }
+      if (screenshotAnalysis.traffic?.totalViews != null && !pulseUpdate.visits_30d) {
+        pulseUpdate.visits_30d = screenshotAnalysis.traffic.totalViews;
+      }
+      if (screenshotAnalysis.adsPerformance) {
+        const ads = screenshotAnalysis.adsPerformance;
+        if (ads.impressions != null) pulseUpdate.ad_impressions = ads.impressions;
+        if (ads.clicks != null) pulseUpdate.ad_clicks = ads.clicks;
+        if (ads.impressions && ads.clicks) {
+          pulseUpdate.blended_ctr = ((ads.clicks / ads.impressions) * 100).toFixed(1) + '%';
+        }
+      }
+      if (screenshotAnalysis.revenue?.orders != null) {
+        pulseUpdate.sales = screenshotAnalysis.revenue.orders;
+      }
+    }
+
+    // Update from API data
+    if (shopData) {
+      if (shopData.numFavorers != null) pulseUpdate.warm_leads = shopData.numFavorers;
+      if (shopData.totalSales != null) pulseUpdate.sales = shopData.totalSales;
+    }
+
+    updateShopPulse(pulseUpdate);
+
+    // Update listing pulse from brief markdown (parse CTR mentions)
+    const ctrPattern = /['"]?([^'"]+?)['"]?\s*[-—]\s*([\d.]+)%\s*CTR/gi;
+    let match;
+    while ((match = ctrPattern.exec(brief.markdown)) !== null) {
+      const name = match[1].trim();
+      const ctr = parseFloat(match[2]);
+      if (!isNaN(ctr) && name.length > 3) {
+        const signal = ctr >= 1.5 ? 'strong' : ctr >= 0.5 ? 'watch' : 'pause';
+        upsertListingPulse(name, ctr, signal);
+      }
+    }
+
+    // Check milestones
+    const sales = pulseUpdate.sales || 0;
+    if (sales >= 1) achieveMilestone('first_sale');
+    if (sales >= 10) achieveMilestone('ten_sales');
+    if (sales >= 50) achieveMilestone('fifty_sales');
+
+    if (shopData?.reviewCount > 0) achieveMilestone('first_review');
+  } catch (err) {
+    console.error('Tracking update error (non-fatal):', err.message);
+  }
 }
 
 function getBriefHistory() {
