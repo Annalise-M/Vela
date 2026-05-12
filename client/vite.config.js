@@ -13,6 +13,7 @@ export default defineConfig({
       '/upload': 'http://localhost:3003',
       '/brief': 'http://localhost:3003',
       '/tracking': 'http://localhost:3003',
+      '/settings': 'http://localhost:3003',
     },
   },
 })

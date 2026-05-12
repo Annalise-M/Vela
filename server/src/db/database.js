@@ -44,6 +44,21 @@ db.exec(`
     signal  TEXT DEFAULT 'watch',
     trend   TEXT DEFAULT 'stable'
   );
+
+  CREATE TABLE IF NOT EXISTS tokens (
+    shop_id       TEXT PRIMARY KEY,
+    access_token  TEXT NOT NULL,
+    refresh_token TEXT,
+    expires_at    TEXT,
+    created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT,
+    updated_at  TEXT
+  );
 `);
 
 // --- Seed milestones if empty ---
@@ -96,6 +111,25 @@ if (lpCount === 0) {
     insertLP.run('Cycle Tracker', 0, 'pause', 'stable');
     insertLP.run('Fertility Tracker standalone', 0, 'pause', 'stable');
   });
+  tx();
+}
+
+// --- Seed settings if empty ---
+const settingsCount = db.prepare('SELECT COUNT(*) as c FROM settings').get().c;
+if (settingsCount === 0) {
+  const insertSetting = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+  const now = new Date().toISOString();
+  const defaults = [
+    ['shop_name', ''],
+    ['launch_date', '2026-04-11'],
+    ['niche', 'PCOS'],
+    ['stage', 'pre-first-sale'],
+    ['seo_update_date', '2026-04-18'],
+    ['brief_tone', 'balanced'],
+    ['priority_focus', 'all'],
+    ['notes', ''],
+  ];
+  const tx = db.transaction(() => { for (const [k, v] of defaults) insertSetting.run(k, v, now); });
   tx();
 }
 
@@ -164,7 +198,38 @@ function achieveMilestone(id) {
     .run(new Date().toISOString(), id);
 }
 
+// --- Token helpers ---
+function getToken(shopId) {
+  return db.prepare('SELECT * FROM tokens WHERE shop_id = ?').get(shopId);
+}
+
+function saveToken(shopId, { accessToken, refreshToken, expiresAt }) {
+  db.prepare(`INSERT INTO tokens (shop_id, access_token, refresh_token, expires_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(shop_id) DO UPDATE SET
+      access_token = excluded.access_token,
+      refresh_token = excluded.refresh_token,
+      expires_at = excluded.expires_at,
+      updated_at = excluded.updated_at`)
+    .run(shopId, accessToken, refreshToken, expiresAt, new Date().toISOString());
+}
+
+// --- Settings helpers ---
+function getSettings() {
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const obj = {};
+  for (const row of rows) obj[row.key] = row.value;
+  return obj;
+}
+
+function saveSetting(key, value) {
+  db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+    .run(key, value, new Date().toISOString());
+}
+
 module.exports = {
   db, getShopPulse, updateShopPulse, getListingPulse, upsertListingPulse,
   getExperiments, addExperiment, updateExperiment, getMilestones, achieveMilestone,
+  getToken, saveToken, getSettings, saveSetting,
 };

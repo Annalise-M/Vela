@@ -1,5 +1,234 @@
+import { useState, useEffect } from 'react';
+import styles from './Settings.module.css';
+
+const NICHE_OPTIONS = ['PCOS', 'Health & Wellness', 'Professional Services', 'Digital Products', 'Other'];
+const STAGE_OPTIONS = [
+  { value: 'pre-first-sale', label: 'Pre-First-Sale' },
+  { value: '1-10-sales', label: '1-10 Sales' },
+  { value: '10-50-sales', label: '10-50 Sales' },
+  { value: 'scaling', label: 'Scaling' },
+];
+
 function Settings() {
-  return <div style={{ padding: '2rem' }}><h1>Settings</h1></div>;
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    fetch('/settings')
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load settings');
+        return res.json();
+      })
+      .then(setForm)
+      .catch(err => setError(err.message));
+  }, []);
+
+  function update(key, value) {
+    setForm(f => ({ ...f, [key]: value }));
+    setSaved(false);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const res = await fetch('/settings/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (error) {
+    return <div className={styles.page}><p className={styles.error}>{error}</p></div>;
+  }
+
+  if (!form) {
+    return (
+      <div className={styles.page}>
+        <div className={`${styles.skeleton} ${styles.skeletonWide}`} />
+        <div className={styles.panel}>
+          <div className={`${styles.skeleton} ${styles.skeletonMed}`} />
+          <div className={`${styles.skeleton} ${styles.skeletonMed}`} />
+        </div>
+      </div>
+    );
+  }
+
+  const daysSinceLaunch = form.launchDate
+    ? Math.floor((Date.now() - new Date(form.launchDate).getTime()) / 86400000)
+    : null;
+
+  const daysSinceSEO = form.seoUpdateDate
+    ? Math.floor((Date.now() - new Date(form.seoUpdateDate).getTime()) / 86400000)
+    : null;
+
+  return (
+    <div className={styles.page}>
+      <h1 className={styles.title}>Settings</h1>
+
+      <div className={styles.panel}>
+        <h2 className={styles.panelTitle}>Shop Context</h2>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Shop name</label>
+          <input
+            className={styles.input}
+            value={form.shopName}
+            onChange={e => update('shopName', e.target.value)}
+            placeholder="Your Etsy shop name"
+          />
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Launch date</label>
+          <input
+            className={styles.input}
+            type="date"
+            value={form.launchDate}
+            onChange={e => update('launchDate', e.target.value)}
+          />
+          {daysSinceLaunch != null && (
+            <p className={styles.hint}>Day {daysSinceLaunch} since launch</p>
+          )}
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Niche</label>
+          <select
+            className={styles.select}
+            value={form.niche}
+            onChange={e => update('niche', e.target.value)}
+          >
+            {NICHE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Current stage</label>
+          <select
+            className={styles.select}
+            value={form.stage}
+            onChange={e => update('stage', e.target.value)}
+          >
+            {STAGE_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>SEO update date</label>
+          <input
+            className={styles.input}
+            type="date"
+            value={form.seoUpdateDate}
+            onChange={e => update('seoUpdateDate', e.target.value)}
+          />
+          {daysSinceSEO != null && (
+            <p className={styles.hint}>{daysSinceSEO} days ago</p>
+          )}
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Notes</label>
+          <textarea
+            className={styles.textarea}
+            rows={4}
+            value={form.notes}
+            onChange={e => update('notes', e.target.value)}
+            placeholder="Anything the agent should know about your shop..."
+          />
+        </div>
+      </div>
+
+      <div className={styles.panel}>
+        <h2 className={styles.panelTitle}>Agent Preferences</h2>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Brief tone</label>
+          <div className={styles.radioGroup}>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="tone" value="direct" checked={form.briefTone === 'direct'} onChange={() => update('briefTone', 'direct')} />
+              Direct
+            </label>
+            <p className={styles.radioDesc}>No fluff, just the call</p>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="tone" value="encouraging" checked={form.briefTone === 'encouraging'} onChange={() => update('briefTone', 'encouraging')} />
+              Encouraging
+            </label>
+            <p className={styles.radioDesc}>Warm + actionable</p>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="tone" value="balanced" checked={form.briefTone === 'balanced'} onChange={() => update('briefTone', 'balanced')} />
+              Balanced
+            </label>
+            <p className={styles.radioDesc}>Default — direct with context</p>
+          </div>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label}>Priority focus</label>
+          <div className={styles.radioGroup}>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="focus" value="traffic" checked={form.priorityFocus === 'traffic'} onChange={() => update('priorityFocus', 'traffic')} />
+              Traffic
+            </label>
+            <p className={styles.radioDesc}>Getting found</p>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="focus" value="conversion" checked={form.priorityFocus === 'conversion'} onChange={() => update('priorityFocus', 'conversion')} />
+              Conversion
+            </label>
+            <p className={styles.radioDesc}>Turning clicks to sales</p>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="focus" value="product" checked={form.priorityFocus === 'product'} onChange={() => update('priorityFocus', 'product')} />
+              Product
+            </label>
+            <p className={styles.radioDesc}>What to build next</p>
+            <label className={styles.radioLabel}>
+              <input type="radio" name="focus" value="all" checked={form.priorityFocus === 'all'} onChange={() => update('priorityFocus', 'all')} />
+              All
+            </label>
+            <p className={styles.radioDesc}>Balanced across everything</p>
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.panel}>
+        <h2 className={styles.panelTitle}>Connection Status</h2>
+        <div className={styles.statusRow}>
+          <span className={styles.statusLabel}>Etsy API</span>
+          <span className={`${styles.badge} ${form.etsyConnected ? styles.badgeConnected : styles.badgePending}`}>
+            {form.etsyConnected ? 'Connected' : 'Pending approval'}
+          </span>
+        </div>
+        <div className={styles.statusRow}>
+          <span className={styles.statusLabel}>Anthropic API</span>
+          <span className={`${styles.badge} ${form.anthropicConnected ? styles.badgeConnected : styles.badgePending}`}>
+            {form.anthropicConnected ? 'Connected' : 'Not configured'}
+          </span>
+        </div>
+      </div>
+
+      <div className={styles.panel}>
+        <h2 className={styles.panelTitle}>Legal</h2>
+        <p className={styles.legal}>
+          The term "Etsy" is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.
+        </p>
+      </div>
+
+      <button className={styles.saveBtn} onClick={handleSave} disabled={saving}>
+        {saving ? 'Saving...' : 'Save Settings'}
+      </button>
+      {saved && <p className={styles.saveFeedback}>Saved</p>}
+    </div>
+  );
 }
 
 export default Settings;

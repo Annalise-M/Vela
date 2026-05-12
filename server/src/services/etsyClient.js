@@ -1,14 +1,36 @@
-const { store } = require('../routes/auth');
+const { getValidToken, refreshAccessToken } = require('../routes/auth');
 
 const BASE_URL = 'https://api.etsy.com/v3/application';
 
 async function etsyFetch(path) {
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const shopId = process.env.ETSY_SHOP_ID || 'default';
+  let accessToken = await getValidToken(shopId);
+
+  if (!accessToken) {
+    const err = new Error('No Etsy access token available');
+    err.status = 401;
+    throw err;
+  }
+
+  let res = await fetch(`${BASE_URL}${path}`, {
     headers: {
       'x-api-key': process.env.ETSY_API_KEY,
-      'Authorization': `Bearer ${store.accessToken}`,
+      'Authorization': `Bearer ${accessToken}`,
     },
   });
+
+  // On 401, try refreshing the token and retry once
+  if (res.status === 401) {
+    accessToken = await refreshAccessToken(shopId);
+    if (accessToken) {
+      res = await fetch(`${BASE_URL}${path}`, {
+        headers: {
+          'x-api-key': process.env.ETSY_API_KEY,
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      });
+    }
+  }
 
   if (!res.ok) {
     const body = await res.text();
@@ -33,9 +55,6 @@ async function getReceipts(shopId) {
 }
 
 async function getListingStats(shopId, listingId) {
-  // Note: Etsy API v3 does not have a /stats endpoint for listings.
-  // The closest data is num_favorers on the listing itself.
-  // This function is stubbed for future use if Etsy adds stats endpoints.
   return etsyFetch(`/listings/${listingId}`);
 }
 

@@ -8,6 +8,7 @@ const shopRouter = require('./routes/shop');
 const uploadRouter = require('./routes/upload');
 const briefRouter = require('./routes/brief');
 const trackingRouter = require('./routes/tracking');
+const settingsRouter = require('./routes/settings');
 
 const app = express();
 const PORT = process.env.PORT || 3003;
@@ -25,6 +26,7 @@ app.use('/shop', shopRouter);
 app.use('/upload', uploadRouter);
 app.use('/brief', briefRouter);
 app.use('/tracking', trackingRouter);
+app.use('/settings', settingsRouter);
 
 app.listen(PORT, () => {
   console.log(`Vela server running on http://localhost:${PORT}`);

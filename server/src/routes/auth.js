@@ -1,18 +1,60 @@
 const express = require('express');
 const crypto = require('crypto');
+const { getToken, saveToken } = require('../db/database');
 const router = express.Router();
 
-// In-memory token store (swap for Redis/DB later)
-const store = {
+// In-memory OAuth flow state (only needed during the redirect dance)
+const oauthState = {
   codeVerifier: null,
   state: null,
-  accessToken: null,
-  refreshToken: null,
-  userId: null,
 };
 
 function base64url(buffer) {
   return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Refresh an expired access token
+async function refreshAccessToken(shopId) {
+  const token = getToken(shopId);
+  if (!token || !token.refresh_token) return null;
+
+  const res = await fetch('https://api.etsy.com/v3/public/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: process.env.ETSY_API_KEY,
+      refresh_token: token.refresh_token,
+    }),
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    console.error('Token refresh failed:', data);
+    return null;
+  }
+
+  const expiresAt = new Date(Date.now() + data.expires_in * 1000).toISOString();
+  saveToken(shopId, {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt,
+  });
+
+  return data.access_token;
+}
+
+// Get a valid access token, refreshing if expired
+async function getValidToken(shopId) {
+  const token = getToken(shopId);
+  if (!token) return null;
+
+  if (token.expires_at && new Date(token.expires_at) < new Date()) {
+    const refreshed = await refreshAccessToken(shopId);
+    return refreshed;
+  }
+
+  return token.access_token;
 }
 
 // Step 1 — Start OAuth flow
@@ -21,8 +63,8 @@ router.get('/etsy/start', (req, res) => {
   const codeChallenge = base64url(crypto.createHash('sha256').update(codeVerifier).digest());
   const state = base64url(crypto.randomBytes(16));
 
-  store.codeVerifier = codeVerifier;
-  store.state = state;
+  oauthState.codeVerifier = codeVerifier;
+  oauthState.state = state;
 
   const params = new URLSearchParams({
     response_type: 'code',
@@ -41,7 +83,7 @@ router.get('/etsy/start', (req, res) => {
 router.get('/etsy/callback', async (req, res) => {
   const { code, state } = req.query;
 
-  if (!state || state !== store.state) {
+  if (!state || state !== oauthState.state) {
     return res.status(403).json({ error: 'State mismatch — possible CSRF attack' });
   }
 
@@ -54,7 +96,7 @@ router.get('/etsy/callback', async (req, res) => {
         client_id: process.env.ETSY_API_KEY,
         redirect_uri: 'http://localhost:3003/auth/etsy/callback',
         code,
-        code_verifier: store.codeVerifier,
+        code_verifier: oauthState.codeVerifier,
       }),
     });
 
@@ -65,11 +107,18 @@ router.get('/etsy/callback', async (req, res) => {
       return res.status(tokenRes.status).json({ error: 'Token exchange failed', details: tokenData });
     }
 
-    store.accessToken = tokenData.access_token;
-    store.refreshToken = tokenData.refresh_token;
-    store.userId = tokenData.user_id;
-    store.codeVerifier = null;
-    store.state = null;
+    // Clear OAuth flow state
+    oauthState.codeVerifier = null;
+    oauthState.state = null;
+
+    // Save tokens to SQLite
+    const shopId = process.env.ETSY_SHOP_ID || 'default';
+    const expiresAt = new Date(Date.now() + tokenData.expires_in * 1000).toISOString();
+    saveToken(shopId, {
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token,
+      expiresAt,
+    });
 
     const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
     res.redirect(`${clientUrl}/dashboard?connected=true`);
@@ -81,9 +130,11 @@ router.get('/etsy/callback', async (req, res) => {
 
 // Step 3 — Check connection status
 router.get('/etsy/status', (req, res) => {
-  res.json({ connected: !!store.accessToken });
+  const shopId = process.env.ETSY_SHOP_ID || 'default';
+  const token = getToken(shopId);
+  res.json({ connected: !!token });
 });
 
-// Export store so other routes can access the token
 module.exports = router;
-module.exports.store = store;
+module.exports.getValidToken = getValidToken;
+module.exports.refreshAccessToken = refreshAccessToken;

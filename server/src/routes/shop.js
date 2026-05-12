@@ -1,16 +1,17 @@
 const express = require('express');
-const { store } = require('./auth');
+const { getValidToken } = require('./auth');
 const { getShop, getActiveListings } = require('../services/etsyClient');
 const router = express.Router();
 
 router.get('/overview', async (req, res) => {
-  if (!store.accessToken) {
-    return res.status(401).json({ error: 'Not connected to Etsy' });
-  }
-
   const shopId = process.env.ETSY_SHOP_ID;
   if (!shopId) {
     return res.status(400).json({ error: 'ETSY_SHOP_ID not configured' });
+  }
+
+  const hasToken = await getValidToken(shopId);
+  if (!hasToken) {
+    return res.status(401).json({ error: 'Not connected to Etsy' });
   }
 
   try {

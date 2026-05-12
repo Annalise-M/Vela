@@ -1,0 +1,57 @@
+const express = require('express');
+const { getSettings, saveSetting, getToken } = require('../db/database');
+const router = express.Router();
+
+// Snake_case DB keys → camelCase API keys
+const keyMap = {
+  shop_name: 'shopName',
+  launch_date: 'launchDate',
+  niche: 'niche',
+  stage: 'stage',
+  seo_update_date: 'seoUpdateDate',
+  brief_tone: 'briefTone',
+  priority_focus: 'priorityFocus',
+  notes: 'notes',
+};
+
+const reverseKeyMap = Object.fromEntries(
+  Object.entries(keyMap).map(([k, v]) => [v, k])
+);
+
+router.get('/', (req, res) => {
+  try {
+    const raw = getSettings();
+    const result = {};
+    for (const [dbKey, apiKey] of Object.entries(keyMap)) {
+      result[apiKey] = raw[dbKey] ?? '';
+    }
+
+    // Connection status
+    const shopId = process.env.ETSY_SHOP_ID || 'default';
+    const token = getToken(shopId);
+    result.etsyConnected = !!token;
+    result.anthropicConnected = !!process.env.ANTHROPIC_API_KEY;
+
+    res.json(result);
+  } catch (err) {
+    console.error('Settings read error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/save', (req, res) => {
+  try {
+    for (const [apiKey, value] of Object.entries(req.body)) {
+      const dbKey = reverseKeyMap[apiKey];
+      if (dbKey) {
+        saveSetting(dbKey, value);
+      }
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Settings save error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;

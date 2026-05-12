@@ -1,8 +1,8 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
-const { store } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone } = require('../db/database');
+const { getValidToken } = require('../routes/auth');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings } = require('../db/database');
 
 const client = new Anthropic();
 
@@ -15,8 +15,9 @@ async function generateBrief({ screenshotAnalysis }) {
   let receipts = null;
 
   // Fetch API data if connected
-  if (store.accessToken && process.env.ETSY_SHOP_ID) {
-    const shopId = process.env.ETSY_SHOP_ID;
+  const shopId = process.env.ETSY_SHOP_ID;
+  const hasToken = shopId && await getValidToken(shopId);
+  if (hasToken) {
     const results = await Promise.allSettled([
       getShop(shopId),
       getActiveListings(shopId),
@@ -59,6 +60,8 @@ async function generateBrief({ screenshotAnalysis }) {
     }
   }
 
+  // Fetch user settings and inject into prompt context
+  const settings = getSettings();
   const prompt = buildDailyBriefPrompt({
     shopData,
     listings,
@@ -68,6 +71,7 @@ async function generateBrief({ screenshotAnalysis }) {
       date: b.date,
       headline: b.headline,
     })),
+    settings,
   });
 
   const response = await client.messages.create({
@@ -91,7 +95,7 @@ async function generateBrief({ screenshotAnalysis }) {
     headline,
     markdown,
     dataSources: {
-      etsyApi: !!store.accessToken,
+      etsyApi: !!hasToken,
       screenshot: !!screenshotAnalysis,
       previousBriefs: briefHistory.length,
     },
