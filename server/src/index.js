@@ -5,6 +5,7 @@ require('dotenv').config();
 const pingRouter = require('./routes/ping');
 const authRouter = require('./routes/auth');
 const shopRouter = require('./routes/shop');
+const uploadRouter = require('./routes/upload');
 
 const app = express();
 const PORT = process.env.PORT || 3003;
@@ -19,6 +20,7 @@ app.get('/health', (req, res) => {
 app.use('/ping', pingRouter);
 app.use('/auth', authRouter);
 app.use('/shop', shopRouter);
+app.use('/upload', uploadRouter);
 
 app.listen(PORT, () => {
   console.log(`Vela server running on http://localhost:${PORT}`);

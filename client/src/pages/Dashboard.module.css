@@ -145,3 +145,120 @@
 .briefBtn:hover {
   background-color: #b56a4a;
 }
+
+.sectionDesc {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  margin-bottom: 0.75rem;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  background: #f0ebe5;
+  color: var(--color-muted);
+  padding: 0.125rem 0.5rem;
+  border-radius: 4px;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+  text-transform: none;
+}
+
+.analysisCard {
+  background: white;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.cardTitle {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-coral);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.75rem;
+}
+
+.analysisGrid {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.metricValue {
+  font-family: var(--font-ui);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-dark);
+}
+
+.metricLabel {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sourceList {
+  list-style: none;
+  margin-top: 0.75rem;
+  border-top: 1px solid #f0ebe5;
+  padding-top: 0.75rem;
+}
+
+.sourceItem {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-dark);
+  padding: 0.25rem 0;
+}
+
+.searchTerms {
+  list-style: none;
+}
+
+.searchTerm {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid #f0ebe5;
+}
+
+.searchTerm:last-child {
+  border-bottom: none;
+}
+
+.termText {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  color: var(--color-dark);
+}
+
+.termMeta {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.rawNotes {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  font-style: italic;
+  margin-top: 0.5rem;
+}

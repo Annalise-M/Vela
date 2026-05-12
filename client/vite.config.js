@@ -10,6 +10,7 @@ export default defineConfig({
       '/auth': 'http://localhost:3003',
       '/shop': 'http://localhost:3003',
       '/health': 'http://localhost:3003',
+      '/upload': 'http://localhost:3003',
     },
   },
 })

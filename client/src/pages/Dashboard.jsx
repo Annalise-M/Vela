@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import ScreenshotUpload from '../components/ScreenshotUpload/ScreenshotUpload';
 import styles from './Dashboard.module.css';
 
 function Dashboard() {
   const [connected, setConnected] = useState(null);
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
 
   useEffect(() => {
     fetch('/auth/etsy/status')
@@ -72,6 +74,17 @@ function Dashboard() {
       </div>
 
       <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Upload Dashboard Screenshot</h2>
+        <p className={styles.sectionDesc}>
+          Drop a screenshot from your Etsy Stats, Ads, or Search Analytics page.
+          Claude will extract the data the API can't access.
+        </p>
+        <ScreenshotUpload onAnalysis={setAnalysis} />
+      </section>
+
+      {analysis && <AnalysisResults data={analysis} />}
+
+      <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Active Listings ({overview.listings.length})</h2>
         <ul className={styles.listings}>
           {overview.listings.map(l => (
@@ -91,6 +104,106 @@ function Dashboard() {
       >
         Generate Today's Brief
       </button>
+    </div>
+  );
+}
+
+function AnalysisResults({ data }) {
+  if (data.error) {
+    return <p className={styles.error}>{data.error}</p>;
+  }
+
+  return (
+    <section className={styles.section}>
+      <h2 className={styles.sectionTitle}>
+        Screenshot Analysis
+        {data.screenshotType && <span className={styles.badge}>{data.screenshotType}</span>}
+      </h2>
+      {data.dateRange && <p className={styles.sectionDesc}>Period: {data.dateRange}</p>}
+
+      {data.traffic && (
+        <div className={styles.analysisCard}>
+          <h3 className={styles.cardTitle}>Traffic</h3>
+          <div className={styles.analysisGrid}>
+            {data.traffic.totalVisits != null && <Metric label="Visits" value={data.traffic.totalVisits} />}
+            {data.traffic.totalViews != null && <Metric label="Views" value={data.traffic.totalViews} />}
+          </div>
+          {data.traffic.sources?.length > 0 && (
+            <ul className={styles.sourceList}>
+              {data.traffic.sources.map((s, i) => (
+                <li key={i} className={styles.sourceItem}>
+                  <span>{s.source}</span>
+                  <span>{s.visits} visits ({s.percentage}%)</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {data.adsPerformance && (
+        <div className={styles.analysisCard}>
+          <h3 className={styles.cardTitle}>Etsy Ads</h3>
+          <div className={styles.analysisGrid}>
+            {data.adsPerformance.totalSpend != null && <Metric label="Spend" value={`$${data.adsPerformance.totalSpend}`} />}
+            {data.adsPerformance.clicks != null && <Metric label="Clicks" value={data.adsPerformance.clicks} />}
+            {data.adsPerformance.ctr != null && <Metric label="CTR" value={`${data.adsPerformance.ctr}%`} />}
+            {data.adsPerformance.roas != null && <Metric label="ROAS" value={`${data.adsPerformance.roas}x`} />}
+            {data.adsPerformance.revenue != null && <Metric label="Revenue" value={`$${data.adsPerformance.revenue}`} />}
+          </div>
+        </div>
+      )}
+
+      {data.revenue && (
+        <div className={styles.analysisCard}>
+          <h3 className={styles.cardTitle}>Revenue {data.revenue.period && `(${data.revenue.period})`}</h3>
+          <div className={styles.analysisGrid}>
+            {data.revenue.total != null && <Metric label="Total" value={`$${data.revenue.total}`} />}
+            {data.revenue.orders != null && <Metric label="Orders" value={data.revenue.orders} />}
+            {data.revenue.averageOrderValue != null && <Metric label="Avg Order" value={`$${data.revenue.averageOrderValue}`} />}
+          </div>
+        </div>
+      )}
+
+      {data.searchTerms?.length > 0 && (
+        <div className={styles.analysisCard}>
+          <h3 className={styles.cardTitle}>Search Terms</h3>
+          <ul className={styles.searchTerms}>
+            {data.searchTerms.map((t, i) => (
+              <li key={i} className={styles.searchTerm}>
+                <span className={styles.termText}>{t.term}</span>
+                <span className={styles.termMeta}>
+                  {t.impressions != null && `${t.impressions} imp`}
+                  {t.clicks != null && ` · ${t.clicks} clicks`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {data.conversion && (
+        <div className={styles.analysisCard}>
+          <h3 className={styles.cardTitle}>Conversion</h3>
+          <div className={styles.analysisGrid}>
+            {data.conversion.visitToOrderRate != null && <Metric label="Visit → Order" value={`${data.conversion.visitToOrderRate}%`} />}
+            {data.conversion.addToCartRate != null && <Metric label="Add to Cart" value={`${data.conversion.addToCartRate}%`} />}
+          </div>
+        </div>
+      )}
+
+      {data.rawNotes && (
+        <p className={styles.rawNotes}>{data.rawNotes}</p>
+      )}
+    </section>
+  );
+}
+
+function Metric({ label, value }) {
+  return (
+    <div className={styles.metric}>
+      <span className={styles.metricValue}>{value}</span>
+      <span className={styles.metricLabel}>{label}</span>
     </div>
   );
 }
