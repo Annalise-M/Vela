@@ -11,6 +11,7 @@ export default defineConfig({
       '/shop': 'http://localhost:3003',
       '/health': 'http://localhost:3003',
       '/upload': 'http://localhost:3003',
+      '/brief': 'http://localhost:3003',
     },
   },
 })

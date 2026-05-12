@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import ScreenshotUpload from '../components/ScreenshotUpload/ScreenshotUpload';
+import DailyBrief from '../components/DailyBrief/DailyBrief';
 import styles from './Dashboard.module.css';
 
 function Dashboard() {
@@ -8,6 +9,8 @@ function Dashboard() {
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState(null);
   const [analysis, setAnalysis] = useState(null);
+  const [brief, setBrief] = useState(null);
+  const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     fetch('/auth/etsy/status')
@@ -23,6 +26,24 @@ function Dashboard() {
       })
       .catch(() => setConnected(false));
   }, []);
+
+  async function handleGenerateBrief() {
+    setGenerating(true);
+    try {
+      const res = await fetch('/brief/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ screenshotAnalysis: analysis }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to generate brief');
+      setBrief(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   if (connected === null) {
     return <div className={styles.page}><p>Loading...</p></div>;
@@ -84,6 +105,16 @@ function Dashboard() {
 
       {analysis && <AnalysisResults data={analysis} />}
 
+      <button
+        className={`${styles.briefBtn} ${generating ? styles.briefBtnDisabled : ''}`}
+        onClick={handleGenerateBrief}
+        disabled={generating}
+      >
+        {generating ? 'Generating brief...' : `Generate Today's Brief${analysis ? '' : ' (API data only)'}`}
+      </button>
+
+      {brief && <DailyBrief brief={brief} onClose={() => setBrief(null)} />}
+
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Active Listings ({overview.listings.length})</h2>
         <ul className={styles.listings}>
@@ -97,13 +128,6 @@ function Dashboard() {
           ))}
         </ul>
       </section>
-
-      <button
-        className={styles.briefBtn}
-        onClick={() => console.log('Generate brief — coming soon')}
-      >
-        Generate Today's Brief
-      </button>
     </div>
   );
 }
@@ -186,7 +210,7 @@ function AnalysisResults({ data }) {
         <div className={styles.analysisCard}>
           <h3 className={styles.cardTitle}>Conversion</h3>
           <div className={styles.analysisGrid}>
-            {data.conversion.visitToOrderRate != null && <Metric label="Visit → Order" value={`${data.conversion.visitToOrderRate}%`} />}
+            {data.conversion.visitToOrderRate != null && <Metric label="Visit to Order" value={`${data.conversion.visitToOrderRate}%`} />}
             {data.conversion.addToCartRate != null && <Metric label="Add to Cart" value={`${data.conversion.addToCartRate}%`} />}
           </div>
         </div>

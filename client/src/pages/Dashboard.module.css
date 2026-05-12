@@ -146,6 +146,15 @@
   background-color: #b56a4a;
 }
 
+.briefBtnDisabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.briefBtnDisabled:hover {
+  background-color: var(--color-coral);
+}
+
 .sectionDesc {
   font-family: var(--font-ui);
   font-size: 0.8125rem;
