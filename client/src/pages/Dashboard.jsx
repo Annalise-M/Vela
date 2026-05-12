@@ -1,43 +1,115 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import ScreenshotUpload from '../components/ScreenshotUpload/ScreenshotUpload';
-import DailyBrief from '../components/DailyBrief/DailyBrief';
+import { useDropzone } from 'react-dropzone';
+import BriefCard from '../components/BriefCard/BriefCard';
 import styles from './Dashboard.module.css';
+
+const LABEL_OPTIONS = [
+  '30-day Ads', '7-day Ads', 'Shop Stats',
+  'Traffic Sources', 'Search Terms', 'Listing Stats', 'Other',
+];
+
+const LOADING_MESSAGES = [
+  'Reading your screenshots...',
+  'Analyzing listing performance...',
+  'Comparing to your history...',
+  'Writing your brief...',
+];
 
 function Dashboard() {
   const [connected, setConnected] = useState(null);
-  const [overview, setOverview] = useState(null);
-  const [error, setError] = useState(null);
-  const [analysis, setAnalysis] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [files, setFiles] = useState([]); // { file, preview, label }
   const [brief, setBrief] = useState(null);
   const [generating, setGenerating] = useState(false);
+  const [loadingMsg, setLoadingMsg] = useState(0);
+  const [error, setError] = useState(null);
+  const briefRef = useRef(null);
 
   useEffect(() => {
-    fetch('/auth/etsy/status')
-      .then(res => res.json())
-      .then(data => {
-        setConnected(data.connected);
-        if (data.connected) {
-          return fetch('/shop/overview')
-            .then(res => res.json())
-            .then(setOverview)
-            .catch(err => setError(err.message));
-        }
-      })
-      .catch(() => setConnected(false));
+    Promise.all([
+      fetch('/auth/etsy/status').then(r => r.json()),
+      fetch('/settings').then(r => r.json()),
+    ]).then(([auth, sett]) => {
+      setConnected(auth.connected);
+      setSettings(sett);
+    }).catch(() => setConnected(false));
   }, []);
 
-  async function handleGenerateBrief() {
+  // Rotate loading messages
+  useEffect(() => {
+    if (!generating) return;
+    setLoadingMsg(0);
+    const interval = setInterval(() => {
+      setLoadingMsg(i => (i + 1) % LOADING_MESSAGES.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [generating]);
+
+  const onDrop = useCallback((accepted) => {
+    const newFiles = accepted.map(file => ({
+      file,
+      preview: URL.createObjectURL(file),
+      label: 'Other',
+    }));
+    setFiles(prev => [...prev, ...newFiles].slice(0, 6));
+    setError(null);
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
+    maxFiles: 6,
+    maxSize: 10 * 1024 * 1024,
+    disabled: generating,
+  });
+
+  function removeFile(index) {
+    setFiles(prev => {
+      URL.revokeObjectURL(prev[index].preview);
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
+  function updateLabel(index, label) {
+    setFiles(prev => prev.map((f, i) => i === index ? { ...f, label } : f));
+  }
+
+  async function handleGenerate() {
     setGenerating(true);
+    setError(null);
+
     try {
+      const formData = new FormData();
+
+      if (files.length > 0) {
+        for (const f of files) {
+          formData.append('screenshots', f.file);
+        }
+        formData.append('labels', JSON.stringify(files.map(f => f.label)));
+      }
+
       const res = await fetch('/brief/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ screenshotAnalysis: analysis }),
+        body: files.length > 0 ? formData : JSON.stringify({}),
+        headers: files.length > 0 ? undefined : { 'Content-Type': 'application/json' },
       });
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to generate brief');
+
+      // Add stage from settings for badge display
+      if (settings?.stage) data.stage = settings.stage;
       setBrief(data);
+
+      // Reset files
+      files.forEach(f => URL.revokeObjectURL(f.preview));
+      setFiles([]);
+
+      // Scroll to brief
+      setTimeout(() => {
+        briefRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -49,7 +121,7 @@ function Dashboard() {
     return <div className={styles.page}><p>Loading...</p></div>;
   }
 
-  if (!connected) {
+  if (!connected && !settings?.anthropicConnected) {
     return (
       <div className={styles.page}>
         <div className={styles.empty}>
@@ -60,174 +132,106 @@ function Dashboard() {
     );
   }
 
-  if (error) {
-    return <div className={styles.page}><p className={styles.error}>{error}</p></div>;
-  }
-
-  if (!overview) {
-    return <div className={styles.page}><p>Loading shop data...</p></div>;
-  }
+  const shopName = settings?.shopName || 'Your Shop';
+  const daysSinceLaunch = settings?.launchDate
+    ? Math.floor((Date.now() - new Date(settings.launchDate).getTime()) / 86400000)
+    : null;
+  const stageLabel = settings?.stage?.replace(/-/g, ' ') || '';
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <h1 className={styles.shopName}>{overview.shop.name}</h1>
-        <p className={styles.meta}>Connected {new Date(overview.connectedAt).toLocaleDateString()}</p>
+      {/* Status bar */}
+      <header className={styles.statusBar}>
+        <div>
+          <h1 className={styles.shopName}>{shopName}</h1>
+          <div className={styles.statusMeta}>
+            {stageLabel && (
+              <span className={styles.stagePill}>
+                {stageLabel}{daysSinceLaunch != null ? ` \u00B7 Day ${daysSinceLaunch}` : ''}
+              </span>
+            )}
+            {brief && (
+              <span className={styles.lastBrief}>
+                Last brief: {new Date(brief.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+              </span>
+            )}
+          </div>
+        </div>
       </header>
 
-      <div className={styles.stats}>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>{overview.shop.totalSales}</span>
-          <span className={styles.statLabel}>Total Sales</span>
+      {/* Upload zone */}
+      <section className={styles.uploadSection}>
+        <h2 className={styles.sectionTitle}>Dashboard Screenshots</h2>
+        <div
+          {...getRootProps()}
+          className={`${styles.dropzone} ${isDragActive ? styles.dropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''}`}
+        >
+          <input {...getInputProps()} />
+          <p className={styles.dropText}>
+            {isDragActive ? 'Drop screenshots here' : 'Drop Etsy dashboard screenshots'}
+          </p>
+          <p className={styles.dropHint}>PNG, JPG up to 10MB each \u00B7 Max 6 files</p>
         </div>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>{overview.shop.reviewCount}</span>
-          <span className={styles.statLabel}>Reviews</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>{overview.shop.reviewAverage?.toFixed(1) || '—'}</span>
-          <span className={styles.statLabel}>Avg Rating</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>{overview.shop.numFavorers}</span>
-          <span className={styles.statLabel}>Favorers</span>
-        </div>
-      </div>
 
-      <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Upload Dashboard Screenshot</h2>
-        <p className={styles.sectionDesc}>
-          Drop a screenshot from your Etsy Stats, Ads, or Search Analytics page.
-          Claude will extract the data the API can't access.
-        </p>
-        <ScreenshotUpload onAnalysis={setAnalysis} />
-      </section>
-
-      {analysis && <AnalysisResults data={analysis} />}
-
-      <button
-        className={`${styles.briefBtn} ${generating ? styles.briefBtnDisabled : ''}`}
-        onClick={handleGenerateBrief}
-        disabled={generating}
-      >
-        {generating ? 'Generating brief...' : `Generate Today's Brief${analysis ? '' : ' (API data only)'}`}
-      </button>
-
-      {brief && <DailyBrief brief={brief} onClose={() => setBrief(null)} />}
-
-      <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Active Listings ({overview.listings.length})</h2>
-        <ul className={styles.listings}>
-          {overview.listings.map(l => (
-            <li key={l.id} className={styles.listing}>
-              <span className={styles.listingTitle}>{l.title}</span>
-              <span className={styles.listingPrice}>
-                {l.price?.amount ? `${(l.price.amount / l.price.divisor).toFixed(2)} ${l.price.currency_code}` : '—'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-function AnalysisResults({ data }) {
-  if (data.error) {
-    return <p className={styles.error}>{data.error}</p>;
-  }
-
-  return (
-    <section className={styles.section}>
-      <h2 className={styles.sectionTitle}>
-        Screenshot Analysis
-        {data.screenshotType && <span className={styles.badge}>{data.screenshotType}</span>}
-      </h2>
-      {data.dateRange && <p className={styles.sectionDesc}>Period: {data.dateRange}</p>}
-
-      {data.traffic && (
-        <div className={styles.analysisCard}>
-          <h3 className={styles.cardTitle}>Traffic</h3>
-          <div className={styles.analysisGrid}>
-            {data.traffic.totalVisits != null && <Metric label="Visits" value={data.traffic.totalVisits} />}
-            {data.traffic.totalViews != null && <Metric label="Views" value={data.traffic.totalViews} />}
-          </div>
-          {data.traffic.sources?.length > 0 && (
-            <ul className={styles.sourceList}>
-              {data.traffic.sources.map((s, i) => (
-                <li key={i} className={styles.sourceItem}>
-                  <span>{s.source}</span>
-                  <span>{s.visits} visits ({s.percentage}%)</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {data.adsPerformance && (
-        <div className={styles.analysisCard}>
-          <h3 className={styles.cardTitle}>Etsy Ads</h3>
-          <div className={styles.analysisGrid}>
-            {data.adsPerformance.totalSpend != null && <Metric label="Spend" value={`$${data.adsPerformance.totalSpend}`} />}
-            {data.adsPerformance.clicks != null && <Metric label="Clicks" value={data.adsPerformance.clicks} />}
-            {data.adsPerformance.ctr != null && <Metric label="CTR" value={`${data.adsPerformance.ctr}%`} />}
-            {data.adsPerformance.roas != null && <Metric label="ROAS" value={`${data.adsPerformance.roas}x`} />}
-            {data.adsPerformance.revenue != null && <Metric label="Revenue" value={`$${data.adsPerformance.revenue}`} />}
-          </div>
-        </div>
-      )}
-
-      {data.revenue && (
-        <div className={styles.analysisCard}>
-          <h3 className={styles.cardTitle}>Revenue {data.revenue.period && `(${data.revenue.period})`}</h3>
-          <div className={styles.analysisGrid}>
-            {data.revenue.total != null && <Metric label="Total" value={`$${data.revenue.total}`} />}
-            {data.revenue.orders != null && <Metric label="Orders" value={data.revenue.orders} />}
-            {data.revenue.averageOrderValue != null && <Metric label="Avg Order" value={`$${data.revenue.averageOrderValue}`} />}
-          </div>
-        </div>
-      )}
-
-      {data.searchTerms?.length > 0 && (
-        <div className={styles.analysisCard}>
-          <h3 className={styles.cardTitle}>Search Terms</h3>
-          <ul className={styles.searchTerms}>
-            {data.searchTerms.map((t, i) => (
-              <li key={i} className={styles.searchTerm}>
-                <span className={styles.termText}>{t.term}</span>
-                <span className={styles.termMeta}>
-                  {t.impressions != null && `${t.impressions} imp`}
-                  {t.clicks != null && ` · ${t.clicks} clicks`}
-                </span>
-              </li>
+        {/* Preview grid */}
+        {files.length > 0 && (
+          <div className={styles.previewGrid}>
+            {files.map((f, i) => (
+              <div key={i} className={styles.previewCard}>
+                <img src={f.preview} alt="" className={styles.thumb} />
+                <div className={styles.previewInfo}>
+                  <span className={styles.fileName}>{f.file.name.length > 20 ? f.file.name.slice(0, 17) + '...' : f.file.name}</span>
+                  <select
+                    className={styles.labelSelect}
+                    value={f.label}
+                    onChange={e => updateLabel(i, e.target.value)}
+                  >
+                    {LABEL_OPTIONS.map(l => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </div>
+                <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label="Remove">&times;</button>
+              </div>
             ))}
-          </ul>
-        </div>
-      )}
-
-      {data.conversion && (
-        <div className={styles.analysisCard}>
-          <h3 className={styles.cardTitle}>Conversion</h3>
-          <div className={styles.analysisGrid}>
-            {data.conversion.visitToOrderRate != null && <Metric label="Visit to Order" value={`${data.conversion.visitToOrderRate}%`} />}
-            {data.conversion.addToCartRate != null && <Metric label="Add to Cart" value={`${data.conversion.addToCartRate}%`} />}
           </div>
-        </div>
-      )}
+        )}
 
-      {data.rawNotes && (
-        <p className={styles.rawNotes}>{data.rawNotes}</p>
-      )}
-    </section>
-  );
-}
+        {/* Generate button / loading state */}
+        {generating ? (
+          <div className={styles.loadingState}>
+            <div className={styles.progressBar}><div className={styles.progressFill} /></div>
+            <p className={styles.loadingMsg}>{LOADING_MESSAGES[loadingMsg]}</p>
+          </div>
+        ) : (
+          <button
+            className={styles.generateBtn}
+            onClick={handleGenerate}
+            disabled={files.length === 0 && !connected}
+          >
+            {files.length > 0
+              ? `Generate Brief (${files.length} screenshot${files.length > 1 ? 's' : ''})`
+              : 'Generate Brief (API data only)'}
+          </button>
+        )}
 
-function Metric({ label, value }) {
-  return (
-    <div className={styles.metric}>
-      <span className={styles.metricValue}>{value}</span>
-      <span className={styles.metricLabel}>{label}</span>
+        {error && <p className={styles.error}>{error}</p>}
+      </section>
+
+      {/* Today's brief */}
+      <section ref={briefRef}>
+        {brief ? (
+          <>
+            <BriefCard brief={brief} onDismiss={() => setBrief(null)} />
+            <Link to="/history" className={styles.historyLink}>View all briefs &rarr;</Link>
+          </>
+        ) : (
+          <div className={styles.placeholder}>
+            <p className={styles.placeholderText}>
+              No brief generated today yet.<br />
+              Upload your screenshots to get started.
+            </p>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,0 +1,214 @@
+import { useMemo } from 'react';
+import styles from './BriefCard.module.css';
+
+// Parse brief markdown into structured sections
+function parseBrief(markdown) {
+  if (!markdown) return { headline: '', sections: [] };
+
+  // Split on section headers: ### 1. HEADLINE, ### 2. KEY NUMBERS, etc.
+  const sectionPattern = /^###?\s*\d+\.\s*(.+)$/gm;
+  const parts = [];
+  let lastIndex = 0;
+  let match;
+
+  while ((match = sectionPattern.exec(markdown)) !== null) {
+    if (lastIndex > 0) {
+      parts[parts.length - 1].body = markdown.slice(lastIndex, match.index).trim();
+    }
+    parts.push({ title: match[1].trim().toUpperCase(), body: '' });
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (parts.length > 0) {
+    parts[parts.length - 1].body = markdown.slice(lastIndex).trim();
+  }
+
+  const headline = parts.find(p => p.title.includes('HEADLINE'))?.body?.split('\n')[0]?.replace(/^[#*>\s]+/, '') || '';
+
+  return { headline, sections: parts };
+}
+
+// Extract key numbers from bullet list text
+function parseKeyNumbers(text) {
+  if (!text) return [];
+  const lines = text.split('\n').filter(l => l.trim().startsWith('-') || l.trim().startsWith('*'));
+  return lines.map(line => {
+    const clean = line.replace(/^[\s\-*]+/, '').trim();
+    // Try to split on colon or em dash
+    const separatorMatch = clean.match(/^(.+?)[:\u2014\u2013]\s*(.+)$/);
+    if (separatorMatch) {
+      return { label: separatorMatch[1].trim(), value: separatorMatch[2].trim() };
+    }
+    // Try to find a bold label
+    const boldMatch = clean.match(/^\*\*(.+?)\*\*[:\s]*(.+)$/);
+    if (boldMatch) {
+      return { label: boldMatch[1].trim(), value: boldMatch[2].trim() };
+    }
+    return { label: clean, value: '' };
+  }).filter(n => n.label);
+}
+
+// Parse action items with priority tags
+function parseActions(text) {
+  if (!text) return [];
+  const lines = text.split('\n').filter(l => l.trim().startsWith('-') || l.trim().startsWith('*') || /^\d+\./.test(l.trim()));
+  return lines.map(line => {
+    const clean = line.replace(/^[\s\-*\d.]+/, '').trim();
+    let priority = null;
+    let actionText = clean;
+
+    const priorityMatch = clean.match(/^\[?(HIGH|MEDIUM|LOW)\]?\s*[:\-—]?\s*/i);
+    if (priorityMatch) {
+      priority = priorityMatch[1].toUpperCase();
+      actionText = clean.slice(priorityMatch[0].length).trim();
+    }
+
+    // Clean markdown bold
+    actionText = actionText.replace(/\*\*(.+?)\*\*/g, '$1');
+
+    return { priority, text: actionText };
+  }).filter(a => a.text);
+}
+
+// Parse bullet items from a section body
+function parseBullets(text) {
+  if (!text) return [];
+  return text.split('\n')
+    .filter(l => l.trim().startsWith('-') || l.trim().startsWith('*'))
+    .map(l => {
+      let clean = l.replace(/^[\s\-*]+/, '').trim();
+      // Render inline bold as-is for now
+      clean = clean.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      return clean;
+    })
+    .filter(Boolean);
+}
+
+// Detect positive/warning tint for number cards
+function numberTint(value) {
+  const v = value.toLowerCase();
+  if (v.includes('up') || v.includes('increase') || v.includes('+') || v.includes('improved')) return 'positive';
+  if (v.includes('down') || v.includes('decrease') || v.includes('drop') || v.includes('warning') || v.includes('0%')) return 'warning';
+  return '';
+}
+
+function BriefCard({ brief, onDismiss }) {
+  const { headline, sections } = useMemo(() => parseBrief(brief.markdown), [brief.markdown]);
+
+  const keyNumbersSection = sections.find(s => s.title.includes('KEY NUMBERS'));
+  const actionsSection = sections.find(s => s.title.includes('ACTION'));
+  const workingSection = sections.find(s => s.title.includes('WORKING'));
+  const attentionSection = sections.find(s => s.title.includes('ATTENTION'));
+  const patternsSection = sections.find(s => s.title.includes('PATTERN') || s.title.includes('MEMORY'));
+
+  const keyNumbers = keyNumbersSection ? parseKeyNumbers(keyNumbersSection.body) : [];
+  const actions = actionsSection ? parseActions(actionsSection.body) : [];
+  const working = workingSection ? parseBullets(workingSection.body) : [];
+  const attention = attentionSection ? parseBullets(attentionSection.body) : [];
+  const patterns = patternsSection ? parseBullets(patternsSection.body) : [];
+
+  const dateStr = new Date(brief.date).toLocaleDateString('en-US', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+  });
+
+  return (
+    <div className={styles.card}>
+      {/* Metadata bar */}
+      <div className={styles.meta}>
+        <span className={styles.metaDate}>{dateStr}</span>
+        <div className={styles.metaBadges}>
+          {brief.dataSources?.screenshot && (
+            <span className={`${styles.badge} ${styles.badgeSource}`}>Screenshot</span>
+          )}
+          {brief.dataSources?.etsyApi && (
+            <span className={`${styles.badge} ${styles.badgeSource}`}>API</span>
+          )}
+          {brief.stage && (
+            <span className={`${styles.badge} ${styles.badgeStage}`}>{brief.stage.replace(/-/g, ' ')}</span>
+          )}
+        </div>
+      </div>
+
+      {/* Headline */}
+      {headline && <div className={styles.headline}>{headline}</div>}
+
+      {/* Key Numbers */}
+      {keyNumbers.length > 0 && (
+        <div className={styles.numbersGrid}>
+          {keyNumbers.map((n, i) => (
+            <div key={i} className={`${styles.numberCard} ${n.value ? styles[numberTint(n.value)] : ''}`}>
+              <span className={styles.numberValue}>{n.value || '—'}</span>
+              <span className={styles.numberLabel}>{n.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* What's Working */}
+      {working.length > 0 && (
+        <div className={styles.section}>
+          <h3 className={`${styles.sectionHeader} ${styles.sage}`}>What's Working</h3>
+          <ul className={styles.bulletList}>
+            {working.map((item, i) => (
+              <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* What Needs Attention */}
+      {attention.length > 0 && (
+        <div className={styles.section}>
+          <h3 className={styles.sectionHeader}>What Needs Attention</h3>
+          <ul className={styles.bulletList}>
+            {attention.map((item, i) => (
+              <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Today's Actions */}
+      {actions.length > 0 && (
+        <div className={styles.section}>
+          <h3 className={styles.sectionHeader}>Today's Actions</h3>
+          <ul className={styles.actionList}>
+            {actions.map((action, i) => (
+              <li key={i} className={styles.actionItem}>
+                {action.priority && (
+                  <span className={`${styles.priorityBadge} ${
+                    action.priority === 'HIGH' ? styles.priorityHigh :
+                    action.priority === 'MEDIUM' ? styles.priorityMedium :
+                    styles.priorityLow
+                  }`}>
+                    {action.priority}
+                  </span>
+                )}
+                <span className={styles.actionText}>{action.text}</span>
+                <span className={styles.actionCheck} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Patterns & Memory */}
+      {patterns.length > 0 && (
+        <div className={styles.section}>
+          <h3 className={`${styles.sectionHeader} ${styles.sage}`}>Patterns & Memory</h3>
+          <ul className={styles.bulletList}>
+            {patterns.map((item, i) => (
+              <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {onDismiss && (
+        <button className={styles.dismiss} onClick={onDismiss}>Dismiss</button>
+      )}
+    </div>
+  );
+}
+
+export default BriefCard;

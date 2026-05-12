@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import DailyBrief from '../components/DailyBrief/DailyBrief';
+import BriefCard from '../components/BriefCard/BriefCard';
 import styles from './History.module.css';
 
 function History() {
@@ -36,7 +36,7 @@ function History() {
       {expanded ? (
         <>
           <button className={styles.backBtn} onClick={() => setExpanded(null)}>Back to list</button>
-          <DailyBrief brief={expanded} />
+          <BriefCard brief={expanded} />
         </>
       ) : (
         <ul className={styles.list}>
