@@ -1,6 +1,30 @@
 import { useState, useEffect, useCallback } from 'react';
 import styles from './Tracking.module.css';
 
+const MILESTONE_DESCRIPTIONS = {
+  shop_launched: 'The journey begins',
+  first_impression: 'Etsy is showing you',
+  first_favorite: 'Someone wants this',
+  first_sale: 'Revenue unlocked',
+  first_review: 'Trust unlocked',
+  ten_sales: 'Momentum building',
+  first_repeat: 'You have fans',
+  fifty_sales: 'Scaling begins',
+  first_niche: 'The playbook expands',
+};
+
+const EXP_TYPE_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'hero_swap', label: 'Hero Swap' },
+  { value: 'seo_update', label: 'SEO Update' },
+  { value: 'ad_toggle', label: 'Ad Toggle' },
+  { value: 'price_test', label: 'Price Change' },
+  { value: 'title_test', label: 'Title Test' },
+  { value: 'tag_change', label: 'Tag Change' },
+  { value: 'new_listing', label: 'New Listing' },
+  { value: 'other', label: 'Other' },
+];
+
 function Tracking() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -52,13 +76,13 @@ function Tracking() {
       </h1>
       <p className={styles.subtitle}>
         Day {data.shopPulse.daysSinceLaunch} since launch
-        {data.shopPulse.lastBriefDate && ` · Last brief ${new Date(data.shopPulse.lastBriefDate).toLocaleDateString()}`}
+        {data.shopPulse.lastBriefDate && ` \u00B7 Last brief ${new Date(data.shopPulse.lastBriefDate).toLocaleDateString()}`}
       </p>
 
       <ShopPulse pulse={data.shopPulse} />
       <ListingPulse listings={data.listingPulse} />
       <ExperimentLog experiments={data.experiments} onRefresh={fetchData} />
-      <MilestoneTracker milestones={data.milestones} />
+      <MilestoneTracker milestones={data.milestones} warmLeads={data.shopPulse.warmLeads} />
     </div>
   );
 }
@@ -68,11 +92,11 @@ function ShopPulse({ pulse }) {
     <div className={styles.panel}>
       <h2 className={styles.panelTitle}>Shop Pulse</h2>
       <div className={styles.pulseGrid}>
-        <PulseItem label="Visits (30d)" value={pulse.visits30d || '—'} />
-        <PulseItem label="Ad Impressions" value={pulse.adImpressions30d?.toLocaleString() || '—'} />
-        <PulseItem label="Ad Clicks" value={pulse.adClicks30d || '—'} />
-        <PulseItem label="Blended CTR" value={pulse.blendedCTR || '—'} />
-        <PulseItem label="Warm Leads" value={pulse.warmLeads || '—'} />
+        <PulseItem label="Visits (30d)" value={pulse.visits30d || '\u2014'} />
+        <PulseItem label="Ad Impressions" value={pulse.adImpressions30d?.toLocaleString() || '\u2014'} />
+        <PulseItem label="Ad Clicks" value={pulse.adClicks30d || '\u2014'} />
+        <PulseItem label="Blended CTR" value={pulse.blendedCTR || '\u2014'} />
+        <PulseItem label="Warm Leads" value={pulse.warmLeads || '\u2014'} />
         <PulseItem label="Sales" value={pulse.sales || 0} />
       </div>
     </div>
@@ -113,7 +137,7 @@ function ListingPulse({ listings }) {
             <tr key={l.name}>
               <td>{l.name}</td>
               <td>
-                {l.ctr > 0 ? `${l.ctr}%` : '—'}
+                {l.ctr > 0 ? `${l.ctr}%` : '\u2014'}
                 {trendIcon(l.trend)}
               </td>
               <td>
@@ -132,6 +156,9 @@ function ExperimentLog({ experiments, onRefresh }) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ type: 'hero_swap', listing: '', description: '' });
   const [submitting, setSubmitting] = useState(false);
+  const [resultId, setResultId] = useState(null);
+  const [resultForm, setResultForm] = useState({ result: '', ctrBefore: '', ctrAfter: '' });
+  const [filter, setFilter] = useState('all');
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -154,27 +181,172 @@ function ExperimentLog({ experiments, onRefresh }) {
     }
   }
 
+  async function handleSaveResult(expId) {
+    setSubmitting(true);
+    try {
+      const body = {
+        result: resultForm.result,
+        confirmed: true,
+        ctrBefore: resultForm.ctrBefore ? parseFloat(resultForm.ctrBefore) : null,
+        ctrAfter: resultForm.ctrAfter ? parseFloat(resultForm.ctrAfter) : null,
+      };
+      const res = await fetch(`/tracking/experiment/${expId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error('Failed to save result');
+      setResultId(null);
+      setResultForm({ result: '', ctrBefore: '', ctrAfter: '' });
+      onRefresh();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete(expId) {
+    if (!window.confirm("Delete this experiment? This can't be undone.")) return;
+    try {
+      const res = await fetch(`/tracking/experiment/${expId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete');
+      onRefresh();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  const ctrImprovement = (before, after) => {
+    const b = parseFloat(before);
+    const a = parseFloat(after);
+    if (!b || !a || b === 0) return null;
+    return Math.round(((a - b) / b) * 100);
+  };
+
+  const filtered = filter === 'all' ? experiments : experiments.filter(e => e.type === filter);
+
   return (
     <div className={styles.panel}>
       <h2 className={styles.panelTitle}>Experiment Log</h2>
+
+      {/* Filter bar */}
+      <div className={styles.filterBar}>
+        {EXP_TYPE_OPTIONS.map(opt => (
+          <button
+            key={opt.value}
+            className={`${styles.filterPill} ${filter === opt.value ? styles.filterActive : ''}`}
+            onClick={() => setFilter(opt.value)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
       <ul className={styles.expList}>
-        {experiments.map(exp => (
+        {filtered.map(exp => (
           <li key={exp.id} className={styles.expItem}>
             <div className={styles.expHeader}>
               <span className={styles.expType}>{exp.type.replace(/_/g, ' ')}</span>
-              <span className={styles.expDate}>{exp.date}</span>
+              <div className={styles.expHeaderRight}>
+                <span className={styles.expDate}>{exp.date}</span>
+                <button className={styles.deleteBtn} onClick={() => handleDelete(exp.id)} title="Delete">&times;</button>
+              </div>
             </div>
             <div className={styles.expListing}>{exp.listing}</div>
             <div className={styles.expDesc}>{exp.description}</div>
+
+            {/* Result display */}
             {exp.result && (
               <div className={styles.expResult}>
                 {exp.result}
-                {exp.confirmed && <span className={styles.expConfirmed}>Confirmed</span>}
+                {exp.confirmed && <span className={styles.expConfirmedBadge}>Confirmed</span>}
+                {exp.ctrBefore != null && exp.ctrAfter != null && (
+                  <span className={styles.ctrBadge}>
+                    CTR: {exp.ctrBefore}% &rarr; {exp.ctrAfter}%
+                    {(() => {
+                      const pct = ctrImprovement(exp.ctrBefore, exp.ctrAfter);
+                      return pct != null ? ` (${pct > 0 ? '+' : ''}${pct}%)` : '';
+                    })()}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Add result button */}
+            {!exp.result && resultId !== exp.id && (
+              <button
+                className={styles.addResultBtn}
+                onClick={() => {
+                  setResultId(exp.id);
+                  setResultForm({ result: '', ctrBefore: '', ctrAfter: '' });
+                }}
+              >
+                + Add result
+              </button>
+            )}
+
+            {/* Inline result form */}
+            {resultId === exp.id && (
+              <div className={styles.resultForm}>
+                <textarea
+                  className={styles.resultTextarea}
+                  rows={4}
+                  placeholder="What happened? Did it work as expected?"
+                  value={resultForm.result}
+                  onChange={e => setResultForm(f => ({ ...f, result: e.target.value }))}
+                />
+                <div className={styles.ctrRow}>
+                  <div className={styles.ctrField}>
+                    <label className={styles.ctrLabel}>CTR Before</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="e.g. 0.8"
+                      className={styles.ctrInput}
+                      value={resultForm.ctrBefore}
+                      onChange={e => setResultForm(f => ({ ...f, ctrBefore: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.ctrField}>
+                    <label className={styles.ctrLabel}>CTR After</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="e.g. 1.5"
+                      className={styles.ctrInput}
+                      value={resultForm.ctrAfter}
+                      onChange={e => setResultForm(f => ({ ...f, ctrAfter: e.target.value }))}
+                    />
+                  </div>
+                  {resultForm.ctrBefore && resultForm.ctrAfter && (() => {
+                    const pct = ctrImprovement(resultForm.ctrBefore, resultForm.ctrAfter);
+                    return pct != null ? (
+                      <span className={styles.ctrPreview}>{pct > 0 ? '+' : ''}{pct}% improvement</span>
+                    ) : null;
+                  })()}
+                </div>
+                <div className={styles.resultActions}>
+                  <button
+                    className={styles.addBtn}
+                    onClick={() => handleSaveResult(exp.id)}
+                    disabled={!resultForm.result.trim() || submitting}
+                  >
+                    {submitting ? 'Saving...' : 'Save Result'}
+                  </button>
+                  <button className={styles.cancelBtn} onClick={() => setResultId(null)}>
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
           </li>
         ))}
       </ul>
+
+      {filtered.length === 0 && (
+        <p className={styles.emptyFilter}>No experiments match this filter.</p>
+      )}
 
       {!showForm ? (
         <button className={styles.addBtn} onClick={() => setShowForm(true)} style={{ marginTop: '1rem' }}>
@@ -183,12 +355,9 @@ function ExperimentLog({ experiments, onRefresh }) {
       ) : (
         <form className={styles.addForm} onSubmit={handleSubmit}>
           <select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
-            <option value="hero_swap">Hero Swap</option>
-            <option value="title_test">Title Test</option>
-            <option value="tag_change">Tag Change</option>
-            <option value="price_test">Price Test</option>
-            <option value="new_listing">New Listing</option>
-            <option value="other">Other</option>
+            {EXP_TYPE_OPTIONS.filter(o => o.value !== 'all').map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
           </select>
           <input
             placeholder="Listing name"
@@ -210,22 +379,47 @@ function ExperimentLog({ experiments, onRefresh }) {
   );
 }
 
-function MilestoneTracker({ milestones }) {
+function MilestoneTracker({ milestones, warmLeads }) {
+  const achieved = milestones.filter(m => m.achieved).length;
+  const total = milestones.length;
+  const current = milestones.find(m => m.current);
+
   return (
     <div className={styles.panel}>
       <h2 className={styles.panelTitle}>Milestones</h2>
+
+      {/* Progress bar */}
+      <div className={styles.milestoneProgress}>
+        <div className={styles.milestoneProgressBar}>
+          <div className={styles.milestoneProgressFill} style={{ width: `${(achieved / total) * 100}%` }} />
+        </div>
+        <span className={styles.milestoneProgressLabel}>{achieved} of {total} milestones</span>
+      </div>
+
       <div className={styles.timeline}>
         {milestones.map(m => {
           const cls = m.current ? 'current' : m.achieved ? 'achieved' : '';
+          const desc = MILESTONE_DESCRIPTIONS[m.id] || '';
           return (
             <div key={m.id} className={`${styles.milestone} ${cls ? styles[cls] : ''}`}>
               <span className={styles.milestoneDot} />
-              <span className={styles.milestoneLabel}>{m.label}</span>
-              {m.achievedAt && (
-                <span className={styles.milestoneDate}>
-                  {new Date(m.achievedAt).toLocaleDateString()}
-                </span>
-              )}
+              <div className={styles.milestoneContent}>
+                <div className={styles.milestoneRow}>
+                  <span className={styles.milestoneLabel}>{m.label}</span>
+                  {m.current && <span className={styles.youAreHere}>You are here</span>}
+                  {m.achievedAt && (
+                    <span className={styles.milestoneDate}>
+                      {new Date(m.achievedAt).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+                {desc && <span className={styles.milestoneDesc}>{desc}</span>}
+                {m.current && warmLeads > 0 && (
+                  <p className={styles.milestoneMotivation}>
+                    {warmLeads} warm lead{warmLeads > 1 ? 's' : ''} in your pipeline. FANFAV15 is active and sending. One motivated buyer away.
+                  </p>
+                )}
+              </div>
             </div>
           );
         })}

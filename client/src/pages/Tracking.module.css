@@ -80,15 +80,6 @@
   letter-spacing: 0.04em;
 }
 
-.pulseMeta {
-  font-family: var(--font-ui);
-  font-size: 0.75rem;
-  color: var(--color-muted);
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid #f0ebe5;
-}
-
 /* --- Listing Pulse Table --- */
 .listingTable {
   width: 100%;
@@ -136,6 +127,42 @@
   margin-left: 0.25rem;
 }
 
+/* --- Experiment Filter Bar --- */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+}
+
+.filterPill {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 0.25rem 0.625rem;
+  border-radius: 100px;
+  border: 1px solid #e0dbd5;
+  background: white;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.filterPill:hover {
+  border-color: var(--color-coral);
+  color: var(--color-coral);
+}
+
+.filterActive {
+  background: var(--color-coral);
+  border-color: var(--color-coral);
+  color: white;
+}
+
+.filterActive:hover {
+  color: white;
+}
+
 /* --- Experiment Log --- */
 .expList {
   list-style: none;
@@ -159,6 +186,12 @@
   margin-bottom: 0.25rem;
 }
 
+.expHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .expType {
   font-family: var(--font-ui);
   font-size: 0.6875rem;
@@ -175,6 +208,25 @@
   font-family: var(--font-ui);
   font-size: 0.75rem;
   color: var(--color-muted);
+}
+
+.deleteBtn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: none;
+  color: var(--color-muted);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  border-radius: 50%;
+  transition: all 0.15s;
+}
+
+.deleteBtn:hover {
+  background: rgba(192, 57, 43, 0.1);
+  color: #c0392b;
 }
 
 .expListing {
@@ -196,13 +248,151 @@
   font-size: 0.8125rem;
   color: var(--color-sage);
   font-weight: 600;
+  margin-top: 0.375rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.expConfirmedBadge {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  background: rgba(122, 158, 126, 0.15);
+  color: var(--color-sage);
+  padding: 0.125rem 0.5rem;
+  border-radius: 4px;
+}
+
+.ctrBadge {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  background: rgba(122, 158, 126, 0.1);
+  color: var(--color-sage);
+  padding: 0.125rem 0.5rem;
+  border-radius: 4px;
+}
+
+.addResultBtn {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-coral);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.25rem 0;
   margin-top: 0.25rem;
 }
 
-.expConfirmed {
+.addResultBtn:hover {
+  text-decoration: underline;
+}
+
+.emptyFilter {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 1.5rem 0;
+}
+
+/* --- Result Form --- */
+.resultForm {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  background: #faf8f5;
+  border-radius: var(--radius);
+}
+
+.resultTextarea {
+  display: block;
+  width: 100%;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-dark);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e0dbd5;
+  border-radius: var(--radius);
+  background: white;
+  resize: vertical;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.resultTextarea:focus {
+  outline: none;
+  border-color: var(--color-coral);
+}
+
+.ctrRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ctrField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ctrLabel {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ctrInput {
+  width: 80px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid #e0dbd5;
+  border-radius: var(--radius);
+  background: white;
+  color: var(--color-dark);
+}
+
+.ctrInput:focus {
+  outline: none;
+  border-color: var(--color-coral);
+}
+
+.ctrPreview {
+  font-family: var(--font-ui);
   font-size: 0.75rem;
   color: var(--color-sage);
-  margin-left: 0.5rem;
+  font-weight: 600;
+  padding-bottom: 0.375rem;
+}
+
+.resultActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.cancelBtn {
+  padding: 0.5rem 1rem;
+  background: none;
+  color: var(--color-muted);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border: 1px solid #e0dbd5;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.cancelBtn:hover {
+  border-color: var(--color-muted);
+  color: var(--color-dark);
 }
 
 /* Experiment Add Form */
@@ -259,6 +449,33 @@
   cursor: not-allowed;
 }
 
+/* --- Milestone Progress --- */
+.milestoneProgress {
+  margin-bottom: 1.25rem;
+}
+
+.milestoneProgressBar {
+  width: 100%;
+  height: 6px;
+  background: #f0ebe5;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 0.375rem;
+}
+
+.milestoneProgressFill {
+  height: 100%;
+  background: var(--color-coral);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.milestoneProgressLabel {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+}
+
 /* --- Milestone Timeline --- */
 .timeline {
   position: relative;
@@ -277,15 +494,16 @@
 
 .milestone {
   position: relative;
-  padding: 0.375rem 0;
+  padding: 0.5rem 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
 }
 
 .milestoneDot {
   position: absolute;
   left: -1.5rem;
+  top: 0.625rem;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -303,6 +521,26 @@
 .milestone.current .milestoneDot {
   background: var(--color-coral);
   box-shadow: 0 0 0 3px rgba(201, 123, 90, 0.2);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(201, 123, 90, 0.2); }
+  50% { box-shadow: 0 0 0 6px rgba(201, 123, 90, 0.1); }
+}
+
+.milestoneContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.milestoneRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .milestoneLabel {
@@ -320,10 +558,38 @@
   font-weight: 600;
 }
 
+.milestoneDesc {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+  font-style: italic;
+}
+
 .milestoneDate {
   font-family: var(--font-ui);
   font-size: 0.6875rem;
   color: var(--color-muted);
+}
+
+.youAreHere {
+  font-family: var(--font-ui);
+  font-size: 0.625rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--color-coral);
+  color: white;
+  padding: 0.125rem 0.5rem;
+  border-radius: 4px;
+}
+
+.milestoneMotivation {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-sage);
+  font-weight: 500;
+  margin-top: 0.25rem;
+  line-height: 1.5;
 }
 
 /* --- Skeleton --- */
@@ -362,4 +628,6 @@
   .listingTable { font-size: 0.75rem; }
   .listingTable th,
   .listingTable td { padding: 0.5rem; }
+  .filterBar { gap: 0.25rem; }
+  .ctrRow { flex-direction: column; align-items: flex-start; }
 }

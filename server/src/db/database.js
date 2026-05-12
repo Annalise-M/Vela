@@ -15,6 +15,8 @@ db.exec(`
     description TEXT NOT NULL,
     result      TEXT,
     confirmed   INTEGER DEFAULT 0,
+    ctr_before  REAL,
+    ctr_after   REAL,
     created_at  TEXT NOT NULL
   );
 
@@ -60,6 +62,14 @@ db.exec(`
     updated_at  TEXT
   );
 `);
+
+// --- Migrations ---
+// Add ctr_before/ctr_after columns if missing (added in bundle 3)
+const expCols = db.prepare("PRAGMA table_info(experiments)").all().map(c => c.name);
+if (!expCols.includes('ctr_before')) {
+  db.exec('ALTER TABLE experiments ADD COLUMN ctr_before REAL');
+  db.exec('ALTER TABLE experiments ADD COLUMN ctr_after REAL');
+}
 
 // --- Seed milestones if empty ---
 const milestoneCount = db.prepare('SELECT COUNT(*) as c FROM milestones').get().c;
@@ -183,10 +193,17 @@ function addExperiment({ type, listing, description, date }) {
   return db.prepare('SELECT * FROM experiments WHERE id = ?').get(id);
 }
 
-function updateExperiment(id, { result, confirmed }) {
-  db.prepare('UPDATE experiments SET result = ?, confirmed = ? WHERE id = ?')
-    .run(result, confirmed ? 1 : 0, id);
+function updateExperiment(id, { result, confirmed, ctrBefore, ctrAfter }) {
+  db.prepare('UPDATE experiments SET result = ?, confirmed = ?, ctr_before = ?, ctr_after = ? WHERE id = ?')
+    .run(result, confirmed ? 1 : 0, ctrBefore ?? null, ctrAfter ?? null, id);
   return db.prepare('SELECT * FROM experiments WHERE id = ?').get(id);
+}
+
+function deleteExperiment(id) {
+  const exp = db.prepare('SELECT * FROM experiments WHERE id = ?').get(id);
+  if (!exp) return null;
+  db.prepare('DELETE FROM experiments WHERE id = ?').run(id);
+  return exp;
 }
 
 function getMilestones() {
@@ -230,6 +247,6 @@ function saveSetting(key, value) {
 
 module.exports = {
   db, getShopPulse, updateShopPulse, getListingPulse, upsertListingPulse,
-  getExperiments, addExperiment, updateExperiment, getMilestones, achieveMilestone,
+  getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, saveToken, getSettings, saveSetting,
 };

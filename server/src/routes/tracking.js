@@ -2,7 +2,7 @@ const express = require('express');
 const { shopContext } = require('../prompts/dailyBrief');
 const {
   getShopPulse, getListingPulse, getExperiments, getMilestones,
-  addExperiment, updateExperiment,
+  addExperiment, updateExperiment, deleteExperiment,
 } = require('../db/database');
 const router = express.Router();
 
@@ -42,6 +42,8 @@ router.get('/overview', (req, res) => {
         description: e.description,
         result: e.result,
         confirmed: !!e.confirmed,
+        ctrBefore: e.ctr_before,
+        ctrAfter: e.ctr_after,
       })),
       milestones: milestones.map((m, i) => ({
         id: m.id,
@@ -73,14 +75,27 @@ router.post('/experiment', (req, res) => {
 
 router.patch('/experiment/:id', (req, res) => {
   try {
-    const { result, confirmed } = req.body;
-    const experiment = updateExperiment(req.params.id, { result, confirmed });
+    const { result, confirmed, ctrBefore, ctrAfter } = req.body;
+    const experiment = updateExperiment(req.params.id, { result, confirmed, ctrBefore, ctrAfter });
     if (!experiment) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
     res.json(experiment);
   } catch (err) {
     console.error('Update experiment error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/experiment/:id', (req, res) => {
+  try {
+    const experiment = deleteExperiment(req.params.id);
+    if (!experiment) {
+      return res.status(404).json({ error: 'Experiment not found' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Delete experiment error:', err);
     res.status(500).json({ error: err.message });
   }
 });
