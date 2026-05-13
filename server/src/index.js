@@ -4,7 +4,6 @@ require('dotenv').config();
 
 const pingRouter = require('./routes/ping');
 const authRouter = require('./routes/auth');
-const shopRouter = require('./routes/shop');
 const uploadRouter = require('./routes/upload');
 const briefRouter = require('./routes/brief');
 const trackingRouter = require('./routes/tracking');
@@ -22,7 +21,6 @@ app.get('/health', (req, res) => {
 
 app.use('/ping', pingRouter);
 app.use('/auth', authRouter);
-app.use('/shop', shopRouter);
 app.use('/upload', uploadRouter);
 app.use('/brief', briefRouter);
 app.use('/tracking', trackingRouter);

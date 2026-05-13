@@ -2,12 +2,11 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs } = require('../db/database');
 
 const client = new Anthropic();
 
-// In-memory brief history (swap for DB later)
-const briefHistory = [];
+// Brief history is now persisted to SQLite via saveBrief/getBriefs
 
 async function generateBrief({ screenshotAnalysis }) {
   let shopData = null;
@@ -62,16 +61,49 @@ async function generateBrief({ screenshotAnalysis }) {
 
   // Fetch user settings and inject into prompt context
   const settings = getSettings();
+  const recentBriefs = getBriefs({ limit: 3 });
+
+  // Build memory context from previous brief insights (if any exist with embeddings)
+  let memoryContext = '';
+  const existingBriefs = getBriefs({ limit: 1 });
+  if (existingBriefs.length > 0 && existingBriefs[0].key_insights) {
+    try {
+      const { findSimilarBriefs } = require('./embeddings');
+      // Use most recent brief's insights as query to find relevant past context
+      const recentInsights = recentBriefs
+        .filter(b => b.key_insights)
+        .map(b => b.key_insights)
+        .join(' ');
+      if (recentInsights) {
+        const similar = await findSimilarBriefs(recentInsights, 3);
+        if (similar.length > 0) {
+          const memoryEntries = similar.map(b => {
+            const dateStr = new Date(b.date).toLocaleDateString();
+            return `[Session from ${dateStr}] ${b.key_insights}`;
+          }).join('\n\n');
+          memoryContext = `\n\n## MEMORY FROM PAST SESSIONS\nThese are relevant insights from your shop's history — use them to give context-aware, compounding advice:\n\n${memoryEntries}\n\nReference this history where relevant. Note patterns. Call out if something is improving or declining over time.`;
+        }
+      }
+    } catch (err) {
+      console.error('Memory retrieval error (non-fatal):', err.message);
+    }
+  }
+
+  if (!memoryContext && existingBriefs.length === 0) {
+    memoryContext = '\n\n## MEMORY\nThis is the first brief session. No historical context available yet. Establish baselines for future comparison.';
+  }
+
   const prompt = buildDailyBriefPrompt({
     shopData,
     listings,
     receipts,
     screenshotAnalysis,
-    previousBriefs: briefHistory.slice(-3).map(b => ({
+    previousBriefs: recentBriefs.map(b => ({
       date: b.date,
       headline: b.headline,
     })),
     settings,
+    memoryContext,
   });
 
   const response = await client.messages.create({
@@ -89,6 +121,7 @@ async function generateBrief({ screenshotAnalysis }) {
   const headlineMatch = markdown.match(/###\s*1\.\s*HEADLINE\s*\n+(.+)/i);
   const headline = headlineMatch ? headlineMatch[1].trim() : 'Daily brief generated';
 
+  const briefCount = getBriefs().length;
   const brief = {
     id: `brief_${Date.now()}`,
     date: new Date().toISOString(),
@@ -97,16 +130,50 @@ async function generateBrief({ screenshotAnalysis }) {
     dataSources: {
       etsyApi: !!hasToken,
       screenshot: !!screenshotAnalysis,
-      previousBriefs: briefHistory.length,
+      previousBriefs: briefCount,
     },
   };
 
-  briefHistory.push(brief);
+  // Persist to SQLite
+  saveBrief(brief);
+
+  // --- Extract key insights and generate embedding (async, non-blocking) ---
+  extractAndEmbedInsights(brief).catch(err =>
+    console.error('Embedding error (non-fatal):', err.message)
+  );
 
   // --- Update tracking data after brief generation ---
   updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief });
 
   return brief;
+}
+
+async function extractAndEmbedInsights(brief) {
+  // Step 1: Extract key insights via a small Claude call
+  const insightResponse = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 200,
+    messages: [{
+      role: 'user',
+      content: `Extract 3-5 key insights from this Etsy shop brief as a single paragraph for semantic search. Focus on: metrics, actions taken, what worked, what didn't, shop stage. Be specific and include numbers.\n\nBrief:\n${brief.markdown}`,
+    }],
+  });
+
+  const keyInsights = insightResponse.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('');
+
+  // Step 2: Generate embedding
+  const { generateEmbedding } = require('./embeddings');
+  const embedding = await generateEmbedding(keyInsights);
+
+  // Step 3: Update the brief row with insights and embedding
+  saveBrief({
+    ...brief,
+    keyInsights,
+    embedding: JSON.stringify(embedding),
+  });
 }
 
 function updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief }) {
@@ -167,7 +234,11 @@ function updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief
 }
 
 function getBriefHistory() {
-  return briefHistory.slice().reverse();
+  const briefs = getBriefs();
+  return briefs.map(b => ({
+    ...b,
+    dataSources: b.data_sources ? JSON.parse(b.data_sources) : {},
+  }));
 }
 
 module.exports = { generateBrief, getBriefHistory };

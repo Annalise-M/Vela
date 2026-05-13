@@ -27,7 +27,7 @@ const shopContext = {
   ],
 };
 
-function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings }) {
+function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext }) {
   // Build dynamic context from settings (DB) with shopContext as fallback
   const launchDate = settings?.launch_date || '2026-04-11';
   const daysSinceLaunch = Math.floor((Date.now() - new Date(launchDate).getTime()) / 86400000);
@@ -94,6 +94,7 @@ ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis, null, 2) : 'No screens
 
 ### Previous Briefs (for context and trend comparison)
 ${previousBriefs?.length ? JSON.stringify(previousBriefs.slice(0, 3), null, 2) : 'No previous briefs yet — this is the first one.'}
+${memoryContext || ''}
 
 ## YOUR TASK
 

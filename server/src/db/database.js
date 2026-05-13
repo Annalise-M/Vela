@@ -61,6 +61,23 @@ db.exec(`
     value       TEXT,
     updated_at  TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS briefs (
+    id            TEXT PRIMARY KEY,
+    date          TEXT NOT NULL,
+    headline      TEXT,
+    markdown      TEXT NOT NULL,
+    data_sources  TEXT,
+    key_insights  TEXT,
+    embedding     TEXT,
+    created_at    TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS oauth_state (
+    state       TEXT PRIMARY KEY,
+    verifier    TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
+  );
 `);
 
 // --- Migrations ---
@@ -69,6 +86,13 @@ const expCols = db.prepare("PRAGMA table_info(experiments)").all().map(c => c.na
 if (!expCols.includes('ctr_before')) {
   db.exec('ALTER TABLE experiments ADD COLUMN ctr_before REAL');
   db.exec('ALTER TABLE experiments ADD COLUMN ctr_after REAL');
+}
+
+// Add embedding/key_insights columns to briefs if missing
+const briefCols = db.prepare("PRAGMA table_info(briefs)").all().map(c => c.name);
+if (briefCols.length > 0 && !briefCols.includes('embedding')) {
+  db.exec('ALTER TABLE briefs ADD COLUMN embedding TEXT');
+  db.exec('ALTER TABLE briefs ADD COLUMN key_insights TEXT');
 }
 
 // --- Seed milestones if empty ---
@@ -245,8 +269,60 @@ function saveSetting(key, value) {
     .run(key, value, new Date().toISOString());
 }
 
+// --- Brief helpers ---
+function saveBrief({ id, date, headline, markdown, dataSources, keyInsights, embedding }) {
+  db.prepare(`INSERT INTO briefs (id, date, headline, markdown, data_sources, key_insights, embedding, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      key_insights = excluded.key_insights,
+      embedding = excluded.embedding`)
+    .run(id, date, headline, markdown, JSON.stringify(dataSources), keyInsights || null, embedding || null, new Date().toISOString());
+}
+
+function getBriefs({ limit, excludeToday } = {}) {
+  let query = 'SELECT * FROM briefs';
+  const params = [];
+  if (excludeToday) {
+    query += ' WHERE date < ?';
+    params.push(new Date().toISOString().split('T')[0] + 'T00:00:00.000Z');
+  }
+  query += ' ORDER BY date DESC';
+  if (limit) {
+    query += ' LIMIT ?';
+    params.push(limit);
+  }
+  return db.prepare(query).all(...params);
+}
+
+function getAllBriefEmbeddings() {
+  return db.prepare('SELECT id, date, key_insights, embedding FROM briefs WHERE embedding IS NOT NULL ORDER BY date DESC').all();
+}
+
+function getBriefCount() {
+  return db.prepare('SELECT COUNT(*) as count FROM briefs').get().count;
+}
+
+// --- OAuth state helpers ---
+function saveOAuthState(state, verifier, expiresAt) {
+  // Clean up expired states
+  db.prepare('DELETE FROM oauth_state WHERE expires_at < ?').run(new Date().toISOString());
+  db.prepare('INSERT INTO oauth_state (state, verifier, expires_at) VALUES (?, ?, ?)')
+    .run(state, verifier, expiresAt);
+}
+
+function getOAuthState(state) {
+  db.prepare('DELETE FROM oauth_state WHERE expires_at < ?').run(new Date().toISOString());
+  return db.prepare('SELECT * FROM oauth_state WHERE state = ?').get(state);
+}
+
+function deleteOAuthState(state) {
+  db.prepare('DELETE FROM oauth_state WHERE state = ?').run(state);
+}
+
 module.exports = {
   db, getShopPulse, updateShopPulse, getListingPulse, upsertListingPulse,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, saveToken, getSettings, saveSetting,
+  saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount,
+  saveOAuthState, getOAuthState, deleteOAuthState,
 };

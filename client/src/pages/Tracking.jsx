@@ -27,6 +27,7 @@ const EXP_TYPE_OPTIONS = [
 
 function Tracking() {
   const [data, setData] = useState(null);
+  const [memory, setMemory] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(() => {
@@ -37,6 +38,10 @@ function Tracking() {
       })
       .then(setData)
       .catch(err => setError(err.message));
+    fetch('/tracking/memory')
+      .then(res => res.ok ? res.json() : null)
+      .then(setMemory)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -83,6 +88,7 @@ function Tracking() {
       <ListingPulse listings={data.listingPulse} />
       <ExperimentLog experiments={data.experiments} onRefresh={fetchData} />
       <MilestoneTracker milestones={data.milestones} warmLeads={data.shopPulse.warmLeads} />
+      <MemoryInsights memory={memory} />
     </div>
   );
 }
@@ -424,6 +430,43 @@ function MilestoneTracker({ milestones, warmLeads }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function MemoryInsights({ memory }) {
+  if (!memory) return null;
+
+  const hasInsights = memory.insights && memory.insights.length > 0;
+
+  return (
+    <div className={styles.panel}>
+      <h2 className={styles.panelTitle}>Memory Insights</h2>
+      <p className={styles.memorySubtext}>
+        Patterns Vela has learned about your shop over time
+      </p>
+
+      {!hasInsights || memory.totalBriefs < 2 ? (
+        <p className={styles.memoryEmpty}>
+          Generate a few briefs to start building Vela's memory of your shop. Insights compound over time.
+        </p>
+      ) : (
+        <>
+          <p className={styles.memoryCount}>
+            {memory.totalBriefs} brief{memory.totalBriefs !== 1 ? 's' : ''} in memory
+          </p>
+          <div className={styles.memoryTimeline}>
+            {memory.insights.map(item => (
+              <div key={item.id} className={styles.memoryEntry}>
+                <span className={styles.memoryDate}>
+                  {new Date(item.date).toLocaleDateString()}
+                </span>
+                <p className={styles.memoryText}>{item.keyInsights}</p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

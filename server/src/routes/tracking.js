@@ -1,8 +1,8 @@
 const express = require('express');
-const { shopContext } = require('../prompts/dailyBrief');
 const {
   getShopPulse, getListingPulse, getExperiments, getMilestones,
-  addExperiment, updateExperiment, deleteExperiment,
+  addExperiment, updateExperiment, deleteExperiment, getSettings,
+  getBriefs, getBriefCount,
 } = require('../db/database');
 const router = express.Router();
 
@@ -12,6 +12,11 @@ router.get('/overview', (req, res) => {
     const listings = getListingPulse();
     const experiments = getExperiments();
     const milestones = getMilestones();
+    const settings = getSettings();
+
+    const launchDate = new Date(settings.launch_date || '2026-04-11');
+    const daysSinceLaunch = Math.floor((Date.now() - launchDate.getTime()) / 86400000);
+    const stage = settings.stage || 'pre-first-sale';
 
     // Find the current milestone (first unachieved)
     const currentIdx = milestones.findIndex(m => !m.achieved);
@@ -24,8 +29,8 @@ router.get('/overview', (req, res) => {
         blendedCTR: pulse.blended_ctr,
         warmLeads: pulse.warm_leads,
         sales: pulse.sales,
-        daysSinceLaunch: shopContext.daysSinceLaunch,
-        stage: shopContext.stage,
+        daysSinceLaunch,
+        stage,
         lastBriefDate: pulse.last_brief_date,
       },
       listingPulse: listings.map(l => ({
@@ -96,6 +101,26 @@ router.delete('/experiment/:id', (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('Delete experiment error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/memory', (req, res) => {
+  try {
+    const briefs = getBriefs({ limit: 5 });
+    const total = getBriefCount();
+    res.json({
+      totalBriefs: total,
+      insights: briefs
+        .filter(b => b.key_insights)
+        .map(b => ({
+          id: b.id,
+          date: b.date,
+          keyInsights: b.key_insights,
+        })),
+    });
+  } catch (err) {
+    console.error('Memory endpoint error:', err);
     res.status(500).json({ error: err.message });
   }
 });

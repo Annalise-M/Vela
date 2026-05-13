@@ -1,13 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
-const { getToken, saveToken } = require('../db/database');
+const { getToken, saveToken, saveOAuthState, getOAuthState, deleteOAuthState } = require('../db/database');
 const router = express.Router();
-
-// In-memory OAuth flow state (only needed during the redirect dance)
-const oauthState = {
-  codeVerifier: null,
-  state: null,
-};
 
 function base64url(buffer) {
   return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -63,8 +57,9 @@ router.get('/etsy/start', (req, res) => {
   const codeChallenge = base64url(crypto.createHash('sha256').update(codeVerifier).digest());
   const state = base64url(crypto.randomBytes(16));
 
-  oauthState.codeVerifier = codeVerifier;
-  oauthState.state = state;
+  // Store in SQLite with 10-minute expiry
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  saveOAuthState(state, codeVerifier, expiresAt);
 
   const params = new URLSearchParams({
     response_type: 'code',
@@ -83,8 +78,9 @@ router.get('/etsy/start', (req, res) => {
 router.get('/etsy/callback', async (req, res) => {
   const { code, state } = req.query;
 
-  if (!state || state !== oauthState.state) {
-    return res.status(403).json({ error: 'State mismatch — possible CSRF attack' });
+  const oauthRow = state ? getOAuthState(state) : null;
+  if (!oauthRow) {
+    return res.status(403).json({ error: 'State mismatch or expired — possible CSRF attack' });
   }
 
   try {
@@ -96,7 +92,7 @@ router.get('/etsy/callback', async (req, res) => {
         client_id: process.env.ETSY_API_KEY,
         redirect_uri: 'http://localhost:3003/auth/etsy/callback',
         code,
-        code_verifier: oauthState.codeVerifier,
+        code_verifier: oauthRow.verifier,
       }),
     });
 
@@ -108,8 +104,7 @@ router.get('/etsy/callback', async (req, res) => {
     }
 
     // Clear OAuth flow state
-    oauthState.codeVerifier = null;
-    oauthState.state = null;
+    deleteOAuthState(state);
 
     // Save tokens to SQLite
     const shopId = process.env.ETSY_SHOP_ID || 'default';

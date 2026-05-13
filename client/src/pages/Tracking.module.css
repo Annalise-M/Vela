@@ -592,6 +592,72 @@
   line-height: 1.5;
 }
 
+/* --- Memory Insights --- */
+.memorySubtext {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  margin-bottom: 1rem;
+}
+
+.memoryEmpty {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 1.5rem 0;
+  line-height: 1.6;
+}
+
+.memoryCount {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.75rem;
+}
+
+.memoryTimeline {
+  border-left: 2px solid #f0ebe5;
+  padding-left: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.memoryEntry {
+  position: relative;
+}
+
+.memoryEntry::before {
+  content: '';
+  position: absolute;
+  left: -1.3rem;
+  top: 0.35rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-coral);
+}
+
+.memoryDate {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.memoryText {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-dark);
+  line-height: 1.6;
+  margin-top: 0.25rem;
+}
+
 /* --- Skeleton --- */
 .skeleton {
   background: linear-gradient(90deg, #f0ebe5 25%, #f7f3ee 50%, #f0ebe5 75%);
