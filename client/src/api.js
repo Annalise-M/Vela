@@ -1,1 +1,2 @@
-export const API = import.meta.env.VITE_API_URL || '/api';
+const base = import.meta.env.VITE_API_URL || '';
+export const API = base.endsWith('/api') ? base : `${base}/api`;
