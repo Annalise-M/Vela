@@ -106,6 +106,44 @@ router.delete('/experiment/:id', async (req, res) => {
   }
 });
 
+router.get('/history', async (req, res) => {
+  try {
+    const briefs = await getBriefs();
+    const series = briefs
+      .map(b => {
+        const nums = parseKeyNumbers(b.markdown || '');
+        if (!nums) return null;
+        return { date: b.date, ...nums };
+      })
+      .filter(Boolean)
+      .reverse(); // oldest first for charts
+    res.json(series);
+  } catch (err) {
+    console.error('Tracking history error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+function parseKeyNumbers(markdown) {
+  const section = markdown.split(/###\s*2\.\s*KEY NUMBERS/i)[1];
+  if (!section) return null;
+  const block = section.split(/###/)[0];
+  const result = {};
+  const lines = block.split('\n').filter(l => l.trim().startsWith('-'));
+  for (const line of lines) {
+    const match = line.match(/\*\*(.+?)\*\*[:\s]*(.+)/);
+    if (!match) continue;
+    const label = match[1].trim().toLowerCase();
+    const rawVal = match[2].trim();
+    const num = parseFloat(rawVal.replace(/[,%]/g, ''));
+    if (label.includes('visit')) result.visits = isNaN(num) ? 0 : num;
+    else if (label.includes('favorite')) result.favorites = isNaN(num) ? 0 : num;
+    else if (label.includes('sale') || label.includes('order')) result.sales = isNaN(num) ? 0 : num;
+    else if (label.includes('revenue')) result.revenue = isNaN(num) ? 0 : num;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
 router.get('/memory', async (req, res) => {
   try {
     const [briefs, total] = await Promise.all([

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { API } from '../api';
+import TrendChart from '../components/TrendChart/TrendChart';
 import styles from './Tracking.module.css';
 
 const MILESTONE_DESCRIPTIONS = {
@@ -29,6 +30,7 @@ const EXP_TYPE_OPTIONS = [
 function Tracking() {
   const [data, setData] = useState(null);
   const [memory, setMemory] = useState(null);
+  const [trendData, setTrendData] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(() => {
@@ -43,6 +45,10 @@ function Tracking() {
       .then(res => res.ok ? res.json() : null)
       .then(setMemory)
       .catch(() => {});
+    fetch(`${API}/tracking/history`)
+      .then(res => res.ok ? res.json() : [])
+      .then(setTrendData)
+      .catch(() => setTrendData([]));
   }, []);
 
   useEffect(() => {
@@ -87,6 +93,12 @@ function Tracking() {
       </p>
 
       <ShopPulse pulse={data.shopPulse} />
+
+      <section className={styles.panel} aria-label="Trends">
+        <h2 className={styles.panelTitle}>Trends</h2>
+        <TrendChart data={trendData} />
+      </section>
+
       <ListingPulse listings={data.listingPulse} />
       <ExperimentLog experiments={data.experiments} onRefresh={fetchData} />
       <MilestoneTracker milestones={data.milestones} warmLeads={data.shopPulse.warmLeads} />
