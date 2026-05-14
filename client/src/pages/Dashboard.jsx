@@ -21,11 +21,30 @@ function Dashboard() {
   const [connected, setConnected] = useState(null);
   const [settings, setSettings] = useState(null);
   const [files, setFiles] = useState([]); // { file, preview, label }
-  const [brief, setBrief] = useState(null);
+  const [brief, setBriefState] = useState(() => {
+    try {
+      const cached = localStorage.getItem('vela-latest-brief');
+      if (!cached) return null;
+      const parsed = JSON.parse(cached);
+      // Only use cache if it's from today
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      return new Date(parsed.date) >= todayStart ? parsed : null;
+    } catch { return null; }
+  });
   const [generating, setGenerating] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState(0);
   const [error, setError] = useState(null);
   const briefRef = useRef(null);
+
+  function setBrief(b) {
+    setBriefState(b);
+    if (b) {
+      localStorage.setItem('vela-latest-brief', JSON.stringify(b));
+    } else {
+      localStorage.removeItem('vela-latest-brief');
+    }
+  }
 
   useEffect(() => {
     Promise.all([
@@ -34,6 +53,18 @@ function Dashboard() {
     ]).then(([auth, sett]) => {
       setConnected(auth.connected);
       setSettings(sett);
+      // If no cached brief, try loading today's from server
+      if (!brief) {
+        fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+          const todayStart = new Date();
+          todayStart.setHours(0, 0, 0, 0);
+          const todayBrief = briefs.find(b => new Date(b.date) >= todayStart);
+          if (todayBrief) {
+            if (sett?.stage) todayBrief.stage = sett.stage;
+            setBrief(todayBrief);
+          }
+        });
+      }
     }).catch(() => setConnected(false));
   }, []);
 
@@ -96,8 +127,13 @@ function Dashboard() {
         headers: files.length > 0 ? undefined : { 'Content-Type': 'application/json' },
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to generate brief');
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error('Server returned an invalid response. It may have timed out — try with fewer screenshots.');
+      }
+      if (!res.ok) throw new Error(data.error || data.details || 'Failed to generate brief');
 
       // Add stage from settings for badge display
       if (settings?.stage) data.stage = settings.stage;

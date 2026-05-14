@@ -49,8 +49,9 @@ export default function Onboarding({ onComplete }) {
   const current = STEPS[step];
 
   return (
-    <div className={styles.overlay}>
-      <div className={styles.card}>
+    <div className={styles.overlay} onClick={finish}>
+      <div className={styles.card} onClick={e => e.stopPropagation()}>
+        <button className={styles.closeBtn} onClick={finish} aria-label="Close onboarding">&times;</button>
         {/* Progress dots */}
         <div className={styles.dots} aria-label={`Step ${step + 1} of ${STEPS.length}`}>
           {STEPS.map((_, i) => (

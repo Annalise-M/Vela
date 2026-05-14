@@ -2,6 +2,16 @@ import { useMemo, useState } from 'react';
 import { API } from '../../api';
 import styles from './BriefCard.module.css';
 
+// Strip markdown bold markers from text
+function stripBold(text) {
+  return text.replace(/\*\*(.+?)\*\*/g, '$1');
+}
+
+// Convert markdown bold to HTML strong tags
+function boldToHtml(text) {
+  return text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
 // Parse brief markdown into structured sections
 function parseBrief(markdown) {
   if (!markdown) return { headline: '', sections: [] };
@@ -24,7 +34,8 @@ function parseBrief(markdown) {
     parts[parts.length - 1].body = markdown.slice(lastIndex).trim();
   }
 
-  const headline = parts.find(p => p.title.includes('HEADLINE'))?.body?.split('\n')[0]?.replace(/^[#*>\s]+/, '') || '';
+  const rawHeadline = parts.find(p => p.title.includes('HEADLINE'))?.body?.split('\n')[0] || '';
+  const headline = stripBold(rawHeadline).replace(/^[#>\s]+/, '').trim();
 
   return { headline, sections: parts };
 }
@@ -34,16 +45,12 @@ function parseKeyNumbers(text) {
   if (!text) return [];
   const lines = text.split('\n').filter(l => l.trim().startsWith('-') || l.trim().startsWith('*'));
   return lines.map(line => {
-    const clean = line.replace(/^[\s\-*]+/, '').trim();
+    // Strip bold BEFORE stripping bullet markers (so ** pairs are intact)
+    const clean = stripBold(line).replace(/^[\s\-]+/, '').trim();
     // Try to split on colon or em dash
     const separatorMatch = clean.match(/^(.+?)[:\u2014\u2013]\s*(.+)$/);
     if (separatorMatch) {
       return { label: separatorMatch[1].trim(), value: separatorMatch[2].trim() };
-    }
-    // Try to find a bold label
-    const boldMatch = clean.match(/^\*\*(.+?)\*\*[:\s]*(.+)$/);
-    if (boldMatch) {
-      return { label: boldMatch[1].trim(), value: boldMatch[2].trim() };
     }
     return { label: clean, value: '' };
   }).filter(n => n.label);
@@ -54,7 +61,7 @@ function parseActions(text) {
   if (!text) return [];
   const lines = text.split('\n').filter(l => l.trim().startsWith('-') || l.trim().startsWith('*') || /^\d+\./.test(l.trim()));
   return lines.map(line => {
-    const clean = line.replace(/^[\s\-*\d.]+/, '').trim();
+    const clean = stripBold(line).replace(/^[\s\-\d.]+/, '').trim();
     let priority = null;
     let actionText = clean;
 
@@ -64,9 +71,6 @@ function parseActions(text) {
       actionText = clean.slice(priorityMatch[0].length).trim();
     }
 
-    // Clean markdown bold
-    actionText = actionText.replace(/\*\*(.+?)\*\*/g, '$1');
-
     return { priority, text: actionText };
   }).filter(a => a.text);
 }
@@ -74,12 +78,13 @@ function parseActions(text) {
 // Parse bullet items from a section body
 function parseBullets(text) {
   if (!text) return [];
-  return text.split('\n')
-    .filter(l => l.trim().startsWith('-') || l.trim().startsWith('*'))
+  // Collapse bold-headed paragraphs into single items
+  const collapsed = text.replace(/\*\*(\d+\.\s*.+?)\*\*\n([^*\-\n])/g, '- $1 $2');
+  return collapsed.split('\n')
+    .filter(l => l.trim().startsWith('-') || l.trim().match(/^\*[^*]/))
     .map(l => {
-      let clean = l.replace(/^[\s\-*]+/, '').trim();
-      // Render inline bold as-is for now
-      clean = clean.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      // Convert bold to HTML first, then strip bullet markers
+      let clean = boldToHtml(l).replace(/^[\s\-]+/, '').trim();
       return clean;
     })
     .filter(Boolean);
