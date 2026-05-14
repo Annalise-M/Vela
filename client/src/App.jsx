@@ -11,15 +11,18 @@ function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
+        <a href="#main-content" className="skip-link">Skip to main content</a>
         <Nav />
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/tracking" element={<Tracking />} />
-          <Route path="/history" element={<History />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/connect" element={<Connect />} />
-        </Routes>
+        <main id="main-content">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/tracking" element={<Tracking />} />
+            <Route path="/history" element={<History />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/connect" element={<Connect />} />
+          </Routes>
+        </main>
       </BrowserRouter>
     </ErrorBoundary>
   );

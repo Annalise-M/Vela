@@ -119,7 +119,7 @@ function Dashboard() {
   }
 
   if (connected === null) {
-    return <div className={styles.page}><p>Loading...</p></div>;
+    return <div className={styles.page} aria-busy="true"><p role="status">Loading...</p></div>;
   }
 
   if (!connected && !settings?.anthropicConnected) {
@@ -161,13 +161,17 @@ function Dashboard() {
       </header>
 
       {/* Upload zone */}
-      <section className={styles.uploadSection}>
+      <section className={styles.uploadSection} aria-label="Screenshot upload">
         <h2 className={styles.sectionTitle}>Dashboard Screenshots</h2>
         <div
           {...getRootProps()}
           className={`${styles.dropzone} ${isDragActive ? styles.dropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label={`Upload screenshots. ${files.length} of 6 selected.`}
+          aria-disabled={generating}
         >
-          <input {...getInputProps()} />
+          <input {...getInputProps()} aria-label="Choose screenshot files" />
           <p className={styles.dropText}>
             {isDragActive ? 'Drop screenshots here' : 'Drop Etsy dashboard screenshots'}
           </p>
@@ -179,18 +183,19 @@ function Dashboard() {
           <div className={styles.previewGrid}>
             {files.map((f, i) => (
               <div key={i} className={styles.previewCard}>
-                <img src={f.preview} alt="" className={styles.thumb} />
+                <img src={f.preview} alt={`Preview of ${f.file.name}`} className={styles.thumb} />
                 <div className={styles.previewInfo}>
                   <span className={styles.fileName}>{f.file.name.length > 20 ? f.file.name.slice(0, 17) + '...' : f.file.name}</span>
                   <select
                     className={styles.labelSelect}
                     value={f.label}
                     onChange={e => updateLabel(i, e.target.value)}
+                    aria-label={`Label for ${f.file.name}`}
                   >
                     {LABEL_OPTIONS.map(l => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </div>
-                <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label="Remove">&times;</button>
+                <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label={`Remove ${f.file.name}`}>&times;</button>
               </div>
             ))}
           </div>
@@ -198,9 +203,9 @@ function Dashboard() {
 
         {/* Generate button / loading state */}
         {generating ? (
-          <div className={styles.loadingState}>
-            <div className={styles.progressBar}><div className={styles.progressFill} /></div>
-            <p className={styles.loadingMsg}>{LOADING_MESSAGES[loadingMsg]}</p>
+          <div className={styles.loadingState} aria-busy="true">
+            <div className={styles.progressBar} role="progressbar" aria-label="Generating brief"><div className={styles.progressFill} /></div>
+            <p className={styles.loadingMsg} role="status" aria-live="polite">{LOADING_MESSAGES[loadingMsg]}</p>
           </div>
         ) : (
           <button
@@ -214,11 +219,11 @@ function Dashboard() {
           </button>
         )}
 
-        {error && <p className={styles.error}>{error}</p>}
+        {error && <p className={styles.error} role="alert">{error}</p>}
       </section>
 
       {/* Today's brief */}
-      <section ref={briefRef}>
+      <section ref={briefRef} aria-label="Today's brief">
         {brief ? (
           <>
             <BriefCard brief={brief} onDismiss={() => setBrief(null)} />

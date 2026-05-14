@@ -112,7 +112,7 @@ function BriefCard({ brief, onDismiss }) {
   });
 
   return (
-    <div className={styles.card}>
+    <article className={styles.card} aria-label={`Brief for ${dateStr}`}>
       {/* Metadata bar */}
       <div className={styles.meta}>
         <span className={styles.metaDate}>{dateStr}</span>
@@ -130,7 +130,7 @@ function BriefCard({ brief, onDismiss }) {
       </div>
 
       {/* Headline */}
-      {headline && <div className={styles.headline}>{headline}</div>}
+      {headline && <h2 className={styles.headline}>{headline}</h2>}
 
       {/* Key Numbers */}
       {keyNumbers.length > 0 && (
@@ -205,9 +205,9 @@ function BriefCard({ brief, onDismiss }) {
       )}
 
       {onDismiss && (
-        <button className={styles.dismiss} onClick={onDismiss}>Dismiss</button>
+        <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss brief">Dismiss</button>
       )}
-    </div>
+    </article>
   );
 }
 

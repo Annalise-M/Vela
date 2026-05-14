@@ -17,7 +17,7 @@ function History() {
   }, []);
 
   if (loading) {
-    return <div className={styles.page}><p>Loading history...</p></div>;
+    return <div className={styles.page} aria-busy="true"><p role="status">Loading history...</p></div>;
   }
 
   if (briefs.length === 0) {
@@ -36,13 +36,13 @@ function History() {
       <h1 className={styles.title}>Brief History</h1>
       {expanded ? (
         <>
-          <button className={styles.backBtn} onClick={() => setExpanded(null)}>Back to list</button>
+          <button className={styles.backBtn} onClick={() => setExpanded(null)} aria-label="Back to brief list">Back to list</button>
           <BriefCard brief={expanded} />
         </>
       ) : (
-        <ul className={styles.list}>
+        <ul className={styles.list} role="list">
           {briefs.map(b => (
-            <li key={b.id} className={styles.item} onClick={() => setExpanded(b)}>
+            <li key={b.id} className={styles.item} onClick={() => setExpanded(b)} onKeyDown={e => e.key === 'Enter' && setExpanded(b)} tabIndex={0} role="button" aria-label={`View brief: ${b.headline}`}>
               <span className={styles.itemDate}>
                 {new Date(b.date).toLocaleDateString('en-US', {
                   weekday: 'short', month: 'short', day: 'numeric',

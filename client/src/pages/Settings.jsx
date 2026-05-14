@@ -50,12 +50,13 @@ function Settings() {
   }
 
   if (error) {
-    return <div className={styles.page}><p className={styles.error}>{error}</p></div>;
+    return <div className={styles.page}><p className={styles.error} role="alert">{error}</p></div>;
   }
 
   if (!form) {
     return (
-      <div className={styles.page}>
+      <div className={styles.page} aria-busy="true">
+        <p className="sr-only" role="status">Loading settings...</p>
         <div className={`${styles.skeleton} ${styles.skeletonWide}`} />
         <div className={styles.panel}>
           <div className={`${styles.skeleton} ${styles.skeletonMed}`} />
@@ -81,8 +82,9 @@ function Settings() {
         <h2 className={styles.panelTitle}>Shop Context</h2>
 
         <div className={styles.field}>
-          <label className={styles.label}>Shop name</label>
+          <label className={styles.label} htmlFor="shop-name">Shop name</label>
           <input
+            id="shop-name"
             className={styles.input}
             value={form.shopName}
             onChange={e => update('shopName', e.target.value)}
@@ -91,8 +93,9 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label}>Launch date</label>
+          <label className={styles.label} htmlFor="launch-date">Launch date</label>
           <input
+            id="launch-date"
             className={styles.input}
             type="date"
             value={form.launchDate}
@@ -104,8 +107,9 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label}>Niche</label>
+          <label className={styles.label} htmlFor="niche">Niche</label>
           <select
+            id="niche"
             className={styles.select}
             value={form.niche}
             onChange={e => update('niche', e.target.value)}
@@ -115,8 +119,9 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label}>Current stage</label>
+          <label className={styles.label} htmlFor="stage">Current stage</label>
           <select
+            id="stage"
             className={styles.select}
             value={form.stage}
             onChange={e => update('stage', e.target.value)}
@@ -126,8 +131,9 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label}>SEO update date</label>
+          <label className={styles.label} htmlFor="seo-date">SEO update date</label>
           <input
+            id="seo-date"
             className={styles.input}
             type="date"
             value={form.seoUpdateDate}
@@ -139,8 +145,9 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label}>Notes</label>
+          <label className={styles.label} htmlFor="notes">Notes</label>
           <textarea
+            id="notes"
             className={styles.textarea}
             rows={4}
             value={form.notes}
@@ -153,8 +160,8 @@ function Settings() {
       <div className={styles.panel}>
         <h2 className={styles.panelTitle}>Agent Preferences</h2>
 
-        <div className={styles.field}>
-          <label className={styles.label}>Brief tone</label>
+        <fieldset className={styles.field}>
+          <legend className={styles.label}>Brief tone</legend>
           <div className={styles.radioGroup}>
             <label className={styles.radioLabel}>
               <input type="radio" name="tone" value="direct" checked={form.briefTone === 'direct'} onChange={() => update('briefTone', 'direct')} />
@@ -172,10 +179,10 @@ function Settings() {
             </label>
             <p className={styles.radioDesc}>Default — direct with context</p>
           </div>
-        </div>
+        </fieldset>
 
-        <div className={styles.field}>
-          <label className={styles.label}>Priority focus</label>
+        <fieldset className={styles.field}>
+          <legend className={styles.label}>Priority focus</legend>
           <div className={styles.radioGroup}>
             <label className={styles.radioLabel}>
               <input type="radio" name="focus" value="traffic" checked={form.priorityFocus === 'traffic'} onChange={() => update('priorityFocus', 'traffic')} />
@@ -198,7 +205,7 @@ function Settings() {
             </label>
             <p className={styles.radioDesc}>Balanced across everything</p>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       <div className={styles.panel}>
@@ -227,7 +234,7 @@ function Settings() {
       <button className={styles.saveBtn} onClick={handleSave} disabled={saving}>
         {saving ? 'Saving...' : 'Save Settings'}
       </button>
-      {saved && <p className={styles.saveFeedback}>Saved</p>}
+      {saved && <p className={styles.saveFeedback} role="status" aria-live="polite">Saved</p>}
     </div>
   );
 }

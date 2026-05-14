@@ -17,7 +17,7 @@ class ErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '2rem', textAlign: 'center' }}>
+        <div role="alert" style={{ padding: '2rem', textAlign: 'center' }}>
           <h2>Something went wrong</h2>
           <p style={{ color: '#888', marginTop: '0.5rem' }}>
             {this.state.error?.message || 'An unexpected error occurred.'}

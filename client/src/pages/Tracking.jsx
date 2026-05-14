@@ -52,12 +52,13 @@ function Tracking() {
   }, [fetchData]);
 
   if (error) {
-    return <div className={styles.page}><p className={styles.error}>{error}</p></div>;
+    return <div className={styles.page}><p className={styles.error} role="alert">{error}</p></div>;
   }
 
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={styles.page} aria-busy="true">
+        <p className="sr-only" role="status">Loading tracking data...</p>
         <div className={`${styles.skeleton} ${styles.skeletonWide}`} />
         <div className={styles.panel}>
           <div className={`${styles.skeleton} ${styles.skeletonMed}`} />
@@ -96,7 +97,7 @@ function Tracking() {
 
 function ShopPulse({ pulse }) {
   return (
-    <div className={styles.panel}>
+    <section className={styles.panel} aria-label="Shop Pulse">
       <h2 className={styles.panelTitle}>Shop Pulse</h2>
       <div className={styles.pulseGrid}>
         <PulseItem label="Visits (30d)" value={pulse.visits30d || '\u2014'} />
@@ -106,14 +107,14 @@ function ShopPulse({ pulse }) {
         <PulseItem label="Warm Leads" value={pulse.warmLeads || '\u2014'} />
         <PulseItem label="Sales" value={pulse.sales || 0} />
       </div>
-    </div>
+    </section>
   );
 }
 
 function PulseItem({ label, value }) {
   return (
-    <div className={styles.pulseItem}>
-      <span className={styles.pulseValue}>{value}</span>
+    <div className={styles.pulseItem} role="group" aria-label={label}>
+      <span className={styles.pulseValue} aria-label={`${label}: ${value}`}>{value}</span>
       <span className={styles.pulseLabel}>{label}</span>
     </div>
   );
@@ -123,15 +124,15 @@ function ListingPulse({ listings }) {
   if (!listings.length) return null;
 
   const trendIcon = (trend) => {
-    if (trend === 'up') return <span className={styles.trendIcon} title="Trending up">&#9650;</span>;
-    if (trend === 'down') return <span className={styles.trendIcon} title="Trending down">&#9660;</span>;
+    if (trend === 'up') return <span className={styles.trendIcon} aria-label="Trending up">&#9650;</span>;
+    if (trend === 'down') return <span className={styles.trendIcon} aria-label="Trending down">&#9660;</span>;
     return null;
   };
 
   return (
-    <div className={styles.panel}>
+    <section className={styles.panel} aria-label="Listing Pulse">
       <h2 className={styles.panelTitle}>Listing Pulse</h2>
-      <table className={styles.listingTable}>
+      <table className={styles.listingTable} aria-label="Listing performance">
         <thead>
           <tr>
             <th>Listing</th>
@@ -148,14 +149,14 @@ function ListingPulse({ listings }) {
                 {trendIcon(l.trend)}
               </td>
               <td>
-                <span className={`${styles.signalDot} ${styles[l.signal]}`} />
+                <span className={`${styles.signalDot} ${styles[l.signal]}`} aria-hidden="true" />
                 {l.signal}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -234,11 +235,11 @@ function ExperimentLog({ experiments, onRefresh }) {
   const filtered = filter === 'all' ? experiments : experiments.filter(e => e.type === filter);
 
   return (
-    <div className={styles.panel}>
+    <section className={styles.panel} aria-label="Experiment Log">
       <h2 className={styles.panelTitle}>Experiment Log</h2>
 
       {/* Filter bar */}
-      <div className={styles.filterBar}>
+      <div className={styles.filterBar} role="toolbar" aria-label="Filter experiments">
         {EXP_TYPE_OPTIONS.map(opt => (
           <button
             key={opt.value}
@@ -257,7 +258,7 @@ function ExperimentLog({ experiments, onRefresh }) {
               <span className={styles.expType}>{exp.type.replace(/_/g, ' ')}</span>
               <div className={styles.expHeaderRight}>
                 <span className={styles.expDate}>{exp.date}</span>
-                <button className={styles.deleteBtn} onClick={() => handleDelete(exp.id)} title="Delete">&times;</button>
+                <button className={styles.deleteBtn} onClick={() => handleDelete(exp.id)} aria-label={`Delete experiment: ${exp.description}`}>&times;</button>
               </div>
             </div>
             <div className={styles.expListing}>{exp.listing}</div>
@@ -360,18 +361,23 @@ function ExperimentLog({ experiments, onRefresh }) {
           + Log Experiment
         </button>
       ) : (
-        <form className={styles.addForm} onSubmit={handleSubmit}>
-          <select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
+        <form className={styles.addForm} onSubmit={handleSubmit} aria-label="Add new experiment">
+          <label className="sr-only" htmlFor="exp-type">Experiment type</label>
+          <select id="exp-type" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
             {EXP_TYPE_OPTIONS.filter(o => o.value !== 'all').map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
+          <label className="sr-only" htmlFor="exp-listing">Listing name</label>
           <input
+            id="exp-listing"
             placeholder="Listing name"
             value={form.listing}
             onChange={e => setForm(f => ({ ...f, listing: e.target.value }))}
           />
+          <label className="sr-only" htmlFor="exp-desc">Description</label>
           <input
+            id="exp-desc"
             className={styles.descInput}
             placeholder="What did you change?"
             value={form.description}
@@ -382,7 +388,7 @@ function ExperimentLog({ experiments, onRefresh }) {
           </button>
         </form>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -392,24 +398,24 @@ function MilestoneTracker({ milestones, warmLeads }) {
   const current = milestones.find(m => m.current);
 
   return (
-    <div className={styles.panel}>
+    <section className={styles.panel} aria-label="Milestones">
       <h2 className={styles.panelTitle}>Milestones</h2>
 
       {/* Progress bar */}
       <div className={styles.milestoneProgress}>
-        <div className={styles.milestoneProgressBar}>
+        <div className={styles.milestoneProgressBar} role="progressbar" aria-valuenow={achieved} aria-valuemin={0} aria-valuemax={total} aria-label={`${achieved} of ${total} milestones achieved`}>
           <div className={styles.milestoneProgressFill} style={{ width: `${(achieved / total) * 100}%` }} />
         </div>
         <span className={styles.milestoneProgressLabel}>{achieved} of {total} milestones</span>
       </div>
 
-      <div className={styles.timeline}>
+      <div className={styles.timeline} role="list">
         {milestones.map(m => {
           const cls = m.current ? 'current' : m.achieved ? 'achieved' : '';
           const desc = MILESTONE_DESCRIPTIONS[m.id] || '';
           return (
-            <div key={m.id} className={`${styles.milestone} ${cls ? styles[cls] : ''}`}>
-              <span className={styles.milestoneDot} />
+            <div key={m.id} className={`${styles.milestone} ${cls ? styles[cls] : ''}`} role="listitem">
+              <span className={styles.milestoneDot} aria-hidden="true" />
               <div className={styles.milestoneContent}>
                 <div className={styles.milestoneRow}>
                   <span className={styles.milestoneLabel}>{m.label}</span>
@@ -431,7 +437,7 @@ function MilestoneTracker({ milestones, warmLeads }) {
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -441,7 +447,7 @@ function MemoryInsights({ memory }) {
   const hasInsights = memory.insights && memory.insights.length > 0;
 
   return (
-    <div className={styles.panel}>
+    <section className={styles.panel} aria-label="Memory Insights">
       <h2 className={styles.panelTitle}>Memory Insights</h2>
       <p className={styles.memorySubtext}>
         Patterns Vela has learned about your shop over time
@@ -468,7 +474,7 @@ function MemoryInsights({ memory }) {
           </div>
         </>
       )}
-    </div>
+    </section>
   );
 }
 

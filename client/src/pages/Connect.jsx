@@ -14,7 +14,7 @@ function Connect() {
   }, []);
 
   if (connected === null) {
-    return <div className={styles.page}><p>Checking connection...</p></div>;
+    return <div className={styles.page} aria-busy="true"><p role="status">Checking connection...</p></div>;
   }
 
   if (connected) {
