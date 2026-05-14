@@ -20,13 +20,12 @@ const LOADING_MESSAGES = [
 function Dashboard() {
   const [connected, setConnected] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [files, setFiles] = useState([]); // { file, preview, label }
+  const [files, setFiles] = useState([]);
   const [brief, setBriefState] = useState(() => {
     try {
       const cached = localStorage.getItem('vela-latest-brief');
       if (!cached) return null;
       const parsed = JSON.parse(cached);
-      // Only use cache if it's from today
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       return new Date(parsed.date) >= todayStart ? parsed : null;
@@ -35,6 +34,7 @@ function Dashboard() {
   const [generating, setGenerating] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState(0);
   const [error, setError] = useState(null);
+  const [uploadExpanded, setUploadExpanded] = useState(false);
   const briefRef = useRef(null);
 
   function setBrief(b) {
@@ -53,7 +53,6 @@ function Dashboard() {
     ]).then(([auth, sett]) => {
       setConnected(auth.connected);
       setSettings(sett);
-      // If no cached brief, try loading today's from server
       if (!brief) {
         fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
           const todayStart = new Date();
@@ -68,7 +67,6 @@ function Dashboard() {
     }).catch(() => setConnected(false));
   }, []);
 
-  // Rotate loading messages
   useEffect(() => {
     if (!generating) return;
     setLoadingMsg(0);
@@ -86,6 +84,7 @@ function Dashboard() {
     }));
     setFiles(prev => [...prev, ...newFiles].slice(0, 6));
     setError(null);
+    setUploadExpanded(true);
   }, []);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -99,7 +98,9 @@ function Dashboard() {
   function removeFile(index) {
     setFiles(prev => {
       URL.revokeObjectURL(prev[index].preview);
-      return prev.filter((_, i) => i !== index);
+      const updated = prev.filter((_, i) => i !== index);
+      if (updated.length === 0) setUploadExpanded(false);
+      return updated;
     });
   }
 
@@ -135,15 +136,13 @@ function Dashboard() {
       }
       if (!res.ok) throw new Error(data.error || data.details || 'Failed to generate brief');
 
-      // Add stage from settings for badge display
       if (settings?.stage) data.stage = settings.stage;
       setBrief(data);
 
-      // Reset files
       files.forEach(f => URL.revokeObjectURL(f.preview));
       setFiles([]);
+      setUploadExpanded(false);
 
-      // Scroll to brief
       setTimeout(() => {
         briefRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
@@ -174,17 +173,18 @@ function Dashboard() {
     ? Math.floor((Date.now() - new Date(settings.launchDate).getTime()) / 86400000)
     : null;
   const stageLabel = settings?.stage?.replace(/-/g, ' ') || '';
+  const showCompactUpload = brief && !uploadExpanded && !generating;
 
   return (
     <div className={styles.page}>
-      {/* Status bar */}
-      <header className={styles.statusBar}>
-        <div>
+      {/* Header */}
+      <header className={styles.header}>
+        <div className={styles.headerLeft}>
           <h1 className={styles.shopName}>{shopName}</h1>
-          <div className={styles.statusMeta}>
+          <div className={styles.headerMeta}>
             {stageLabel && (
               <span className={styles.stagePill}>
-                {stageLabel}{daysSinceLaunch != null ? ` \u00B7 Day ${daysSinceLaunch}` : ''}
+                {stageLabel}{daysSinceLaunch != null ? ` · Day ${daysSinceLaunch}` : ''}
               </span>
             )}
             {brief && (
@@ -194,82 +194,97 @@ function Dashboard() {
             )}
           </div>
         </div>
-      </header>
-
-      {/* Upload zone */}
-      <section className={styles.uploadSection} aria-label="Screenshot upload">
-        <h2 className={styles.sectionTitle}>Dashboard Screenshots</h2>
-        <div
-          {...getRootProps()}
-          className={`${styles.dropzone} ${isDragActive ? styles.dropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''}`}
-          role="button"
-          tabIndex={0}
-          aria-label={`Upload screenshots. ${files.length} of 6 selected.`}
-          aria-disabled={generating}
-        >
-          <input {...getInputProps()} aria-label="Choose screenshot files" />
-          <p className={styles.dropText}>
-            {isDragActive ? 'Drop screenshots here' : 'Drop Etsy dashboard screenshots'}
-          </p>
-          <p className={styles.dropHint}>PNG, JPG up to 10MB each \u00B7 Max 6 files</p>
-        </div>
-
-        {/* Preview grid */}
-        {files.length > 0 && (
-          <div className={styles.previewGrid}>
-            {files.map((f, i) => (
-              <div key={i} className={styles.previewCard}>
-                <img src={f.preview} alt={`Preview of ${f.file.name}`} className={styles.thumb} />
-                <div className={styles.previewInfo}>
-                  <span className={styles.fileName}>{f.file.name.length > 20 ? f.file.name.slice(0, 17) + '...' : f.file.name}</span>
-                  <select
-                    className={styles.labelSelect}
-                    value={f.label}
-                    onChange={e => updateLabel(i, e.target.value)}
-                    aria-label={`Label for ${f.file.name}`}
-                  >
-                    {LABEL_OPTIONS.map(l => <option key={l} value={l}>{l}</option>)}
-                  </select>
-                </div>
-                <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label={`Remove ${f.file.name}`}>&times;</button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Generate button / loading state */}
-        {generating ? (
-          <div className={styles.loadingState} aria-busy="true">
-            <div className={styles.progressBar} role="progressbar" aria-label="Generating brief"><div className={styles.progressFill} /></div>
-            <p className={styles.loadingMsg} role="status" aria-live="polite">{LOADING_MESSAGES[loadingMsg]}</p>
-          </div>
-        ) : (
-          <button
-            className={styles.generateBtn}
-            onClick={handleGenerate}
-            disabled={files.length === 0 && !connected}
-          >
-            {files.length > 0
-              ? `Generate Brief (${files.length} screenshot${files.length > 1 ? 's' : ''})`
-              : 'Generate Brief (API data only)'}
+        {showCompactUpload && (
+          <button className={styles.updateBtn} onClick={() => setUploadExpanded(true)}>
+            + New Brief
           </button>
         )}
+      </header>
 
-        {error && <p className={styles.error} role="alert">{error}</p>}
-      </section>
+      {/* Upload section — compact when brief exists, full when no brief or expanded */}
+      {(!brief || uploadExpanded || generating || files.length > 0) && (
+        <section className={`${styles.uploadSection} ${brief ? styles.uploadCompact : ''}`} aria-label="Screenshot upload">
+          {brief && (
+            <div className={styles.uploadHeader}>
+              <h2 className={styles.sectionTitle}>Update Today's Brief</h2>
+              <button className={styles.collapseBtn} onClick={() => { setUploadExpanded(false); setFiles([]); }} aria-label="Close upload">
+                &times;
+              </button>
+            </div>
+          )}
+          {!brief && <h2 className={styles.sectionTitle}>Get Started</h2>}
+
+          <div
+            {...getRootProps()}
+            className={`${styles.dropzone} ${isDragActive ? styles.dropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`Upload screenshots. ${files.length} of 6 selected.`}
+            aria-disabled={generating}
+          >
+            <input {...getInputProps()} aria-label="Choose screenshot files" />
+            <p className={styles.dropText}>
+              {isDragActive ? 'Drop screenshots here' : 'Drop Etsy dashboard screenshots'}
+            </p>
+            <p className={styles.dropHint}>PNG, JPG up to 10MB each · Max 6 files</p>
+          </div>
+
+          {/* Preview grid */}
+          {files.length > 0 && (
+            <div className={styles.previewGrid}>
+              {files.map((f, i) => (
+                <div key={i} className={styles.previewCard}>
+                  <img src={f.preview} alt={`Preview of ${f.file.name}`} className={styles.thumb} />
+                  <div className={styles.previewInfo}>
+                    <span className={styles.fileName}>{f.file.name.length > 20 ? f.file.name.slice(0, 17) + '...' : f.file.name}</span>
+                    <select
+                      className={styles.labelSelect}
+                      value={f.label}
+                      onChange={e => updateLabel(i, e.target.value)}
+                      aria-label={`Label for ${f.file.name}`}
+                    >
+                      {LABEL_OPTIONS.map(l => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </div>
+                  <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label={`Remove ${f.file.name}`}>&times;</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Generate button / loading state */}
+          {generating ? (
+            <div className={styles.loadingState} aria-busy="true">
+              <div className={styles.progressBar} role="progressbar" aria-label="Generating brief"><div className={styles.progressFill} /></div>
+              <p className={styles.loadingMsg} role="status" aria-live="polite">{LOADING_MESSAGES[loadingMsg]}</p>
+            </div>
+          ) : (
+            <button
+              className={styles.generateBtn}
+              onClick={handleGenerate}
+              disabled={files.length === 0 && !connected}
+            >
+              {files.length > 0
+                ? `Generate Brief (${files.length} screenshot${files.length > 1 ? 's' : ''})`
+                : connected ? 'Generate Brief (API data only)' : 'Upload screenshots to generate'}
+            </button>
+          )}
+
+          {error && <p className={styles.error} role="alert">{error}</p>}
+        </section>
+      )}
 
       {/* Today's brief */}
       <section ref={briefRef} aria-label="Today's brief">
         {brief ? (
           <>
             <BriefCard brief={brief} onDismiss={() => setBrief(null)} />
-            <Link to="/history" className={styles.historyLink}>View all briefs &rarr;</Link>
+            <Link to="/history" className={styles.historyLink}>View all briefs →</Link>
           </>
-        ) : (
+        ) : !generating && (
           <div className={styles.placeholder}>
             <p className={styles.placeholderText}>
-              No brief generated today yet.<br />
-              Upload your screenshots to get started.
+              Upload your Etsy dashboard screenshots above to generate your first AI brief.
             </p>
           </div>
         )}

@@ -122,61 +122,29 @@ function BriefCard({ brief, onDismiss }) {
       {/* Metadata bar */}
       <div className={styles.meta}>
         <span className={styles.metaDate}>{dateStr}</span>
-        <div className={styles.metaBadges}>
-          {brief.dataSources?.screenshot && (
-            <span className={`${styles.badge} ${styles.badgeSource}`}>Screenshot</span>
-          )}
-          {brief.dataSources?.etsyApi && (
-            <span className={`${styles.badge} ${styles.badgeSource}`}>API</span>
-          )}
-          {brief.stage && (
-            <span className={`${styles.badge} ${styles.badgeStage}`}>{brief.stage.replace(/-/g, ' ')}</span>
-          )}
+        <div className={styles.metaRight}>
+          <div className={styles.metaBadges}>
+            {brief.dataSources?.screenshot && (
+              <span className={`${styles.badge} ${styles.badgeSource}`}>Screenshot</span>
+            )}
+            {brief.dataSources?.etsyApi && (
+              <span className={`${styles.badge} ${styles.badgeSource}`}>API</span>
+            )}
+            {brief.stage && (
+              <span className={`${styles.badge} ${styles.badgeStage}`}>{brief.stage.replace(/-/g, ' ')}</span>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Headline */}
       {headline && <h2 className={styles.headline}>{headline}</h2>}
 
-      {/* Key Numbers */}
-      {keyNumbers.length > 0 && (
-        <div className={styles.numbersGrid}>
-          {keyNumbers.map((n, i) => (
-            <div key={i} className={`${styles.numberCard} ${n.value ? styles[numberTint(n.value)] : ''}`}>
-              <span className={styles.numberValue}>{n.value || '—'}</span>
-              <span className={styles.numberLabel}>{n.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <BriefChat markdown={brief.markdown} />
 
-      {/* What's Working */}
-      {working.length > 0 && (
-        <div className={styles.section}>
-          <h3 className={`${styles.sectionHeader} ${styles.sage}`}>What's Working</h3>
-          <ul className={styles.bulletList}>
-            {working.map((item, i) => (
-              <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* What Needs Attention */}
-      {attention.length > 0 && (
-        <div className={styles.section}>
-          <h3 className={styles.sectionHeader}>What Needs Attention</h3>
-          <ul className={styles.bulletList}>
-            {attention.map((item, i) => (
-              <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Today's Actions */}
+      {/* Today's Actions — up top for immediate visibility */}
       {actions.length > 0 && (
-        <div className={styles.section}>
+        <div className={styles.actionsPanel}>
           <h3 className={styles.sectionHeader}>Today's Actions</h3>
           <ul className={styles.actionList}>
             {actions.map((action, i) => (
@@ -198,6 +166,44 @@ function BriefCard({ brief, onDismiss }) {
         </div>
       )}
 
+      {/* Key Numbers */}
+      {keyNumbers.length > 0 && (
+        <div className={styles.numbersGrid}>
+          {keyNumbers.map((n, i) => (
+            <div key={i} className={`${styles.numberCard} ${n.value ? styles[numberTint(n.value)] : ''}`}>
+              <span className={styles.numberValue}>{n.value || '—'}</span>
+              <span className={styles.numberLabel}>{n.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* What's Working + What Needs Attention — side by side on wide screens */}
+      {(working.length > 0 || attention.length > 0) && (
+        <div className={styles.twoCol}>
+          {working.length > 0 && (
+            <div className={styles.section}>
+              <h3 className={`${styles.sectionHeader} ${styles.sage}`}>What's Working</h3>
+              <ul className={styles.bulletList}>
+                {working.map((item, i) => (
+                  <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
+                ))}
+              </ul>
+            </div>
+          )}
+          {attention.length > 0 && (
+            <div className={styles.section}>
+              <h3 className={styles.sectionHeader}>What Needs Attention</h3>
+              <ul className={styles.bulletList}>
+                {attention.map((item, i) => (
+                  <li key={i} className={styles.bulletItem} dangerouslySetInnerHTML={{ __html: item }} />
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Patterns & Memory */}
       {patterns.length > 0 && (
         <div className={styles.section}>
@@ -211,7 +217,6 @@ function BriefCard({ brief, onDismiss }) {
       )}
 
       <BriefExport brief={brief} dateStr={dateStr} />
-      <BriefChat markdown={brief.markdown} />
 
       {onDismiss && (
         <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss brief">Dismiss</button>
