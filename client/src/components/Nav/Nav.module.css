@@ -3,7 +3,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 1rem 2rem;
-  background-color: white;
+  background-color: var(--color-surface);
   box-shadow: var(--shadow);
   position: relative;
 }
@@ -36,6 +36,31 @@
 .active {
   color: var(--color-coral);
   font-weight: 600;
+}
+
+.navRight {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.themeToggle {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: none;
+  font-size: 1.125rem;
+  cursor: pointer;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s;
+  color: var(--color-muted);
+}
+
+.themeToggle:hover {
+  background: var(--color-surface-alt);
 }
 
 /* Hamburger button — hidden on desktop */
@@ -90,8 +115,8 @@
     top: 100%;
     left: 0;
     right: 0;
-    background: white;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    background: var(--color-surface);
+    box-shadow: var(--shadow);
     padding: 0.5rem 0;
     z-index: 100;
     gap: 0;
@@ -102,7 +127,7 @@
   }
 
   .links li {
-    border-bottom: 1px solid #f0ebe5;
+    border-bottom: 1px solid var(--color-border);
   }
 
   .links li:last-child {
@@ -116,6 +141,6 @@
   }
 
   .link:hover {
-    background: #faf8f5;
+    background: var(--color-surface-alt);
   }
 }

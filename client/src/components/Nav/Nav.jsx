@@ -4,25 +4,44 @@ import styles from './Nav.module.css';
 
 function Nav() {
   const [open, setOpen] = useState(false);
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('vela-theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
   const location = useLocation();
 
   useEffect(() => {
     setOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    localStorage.setItem('vela-theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
   return (
     <nav className={styles.nav} aria-label="Main navigation">
       <span className={styles.logo} aria-hidden="true">VELA</span>
-      <button
-        className={styles.hamburger}
-        onClick={() => setOpen(o => !o)}
-        aria-expanded={open}
-        aria-label="Toggle menu"
-      >
-        <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
-        <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
-        <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
-      </button>
+      <div className={styles.navRight}>
+        <button
+          className={styles.themeToggle}
+          onClick={() => setDark(d => !d)}
+          aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {dark ? '☀' : '☾'}
+        </button>
+        <button
+          className={styles.hamburger}
+          onClick={() => setOpen(o => !o)}
+          aria-expanded={open}
+          aria-label="Toggle menu"
+        >
+          <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
+          <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
+          <span className={`${styles.bar} ${open ? styles.barOpen : ''}`} />
+        </button>
+      </div>
       <ul className={`${styles.links} ${open ? styles.linksOpen : ''}`} role="list">
         <li>
           <NavLink

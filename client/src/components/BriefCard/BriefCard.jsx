@@ -205,12 +205,58 @@ function BriefCard({ brief, onDismiss }) {
         </div>
       )}
 
+      <BriefExport brief={brief} dateStr={dateStr} />
       <BriefChat markdown={brief.markdown} />
 
       {onDismiss && (
         <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss brief">Dismiss</button>
       )}
     </article>
+  );
+}
+
+function BriefExport({ brief, dateStr }) {
+  const [copied, setCopied] = useState(false);
+
+  function getPlainText() {
+    const header = `Vela Daily Brief — ${dateStr}\n${'='.repeat(40)}\n\n`;
+    const body = (brief.markdown || '')
+      .replace(/###?\s*\d+\.\s*/g, '\n')
+      .replace(/\*\*/g, '')
+      .replace(/^- /gm, '  - ');
+    return header + body.trim();
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(getPlainText());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // fallback
+    }
+  }
+
+  function handleDownload() {
+    const text = getPlainText();
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vela-brief-${new Date(brief.date).toISOString().split('T')[0]}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className={styles.exportBar}>
+      <button className={styles.exportBtn} onClick={handleCopy}>
+        {copied ? 'Copied!' : 'Copy brief'}
+      </button>
+      <button className={styles.exportBtn} onClick={handleDownload}>
+        Download .txt
+      </button>
+    </div>
   );
 }
 

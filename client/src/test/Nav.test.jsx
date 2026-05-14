@@ -1,7 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Nav from '../components/Nav/Nav';
+
+const localStorageMock = (() => {
+  let store = {};
+  return {
+    getItem: vi.fn((key) => store[key] ?? null),
+    setItem: vi.fn((key, value) => { store[key] = String(value); }),
+    removeItem: vi.fn((key) => { delete store[key]; }),
+    clear: vi.fn(() => { store = {}; }),
+  };
+})();
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, writable: true });
+  localStorageMock.clear();
+});
 
 function renderNav(initialEntry = '/') {
   return render(

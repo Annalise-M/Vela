@@ -1,5 +1,5 @@
 .card {
-  background: white;
+  background: var(--color-surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
@@ -17,7 +17,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.5rem;
-  border-bottom: 1px solid #f0ebe5;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .metaDate {
@@ -48,7 +48,7 @@
 }
 
 .badgeStage {
-  background: #f0ebe5;
+  background: var(--color-border);
   color: var(--color-muted);
 }
 
@@ -74,7 +74,7 @@
 }
 
 .numberCard {
-  background: #faf8f5;
+  background: var(--color-surface-alt);
   border-radius: var(--radius);
   padding: 0.875rem;
   text-align: center;
@@ -120,7 +120,7 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding-bottom: 0.375rem;
-  border-bottom: 1px solid #f0ebe5;
+  border-bottom: 1px solid var(--color-border);
   margin-bottom: 0.625rem;
 }
 
@@ -166,7 +166,7 @@
   align-items: flex-start;
   gap: 0.625rem;
   padding: 0.625rem 0;
-  border-bottom: 1px solid #f0ebe5;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .actionItem:last-child {
@@ -211,7 +211,7 @@
 .actionCheck {
   width: 18px;
   height: 18px;
-  border: 1.5px solid #e0dbd5;
+  border: 1.5px solid var(--color-border-input);
   border-radius: 4px;
   flex-shrink: 0;
   margin-top: 0.25rem;
@@ -269,9 +269,9 @@
   font-family: var(--font-ui);
   font-size: 0.8125rem;
   color: var(--color-muted);
-  background: #faf8f5;
+  background: var(--color-surface-alt);
   border: none;
-  border-top: 1px solid #f0ebe5;
+  border-top: 1px solid var(--color-border);
   cursor: pointer;
   transition: color 0.2s;
 }
@@ -280,10 +280,35 @@
   color: var(--color-dark);
 }
 
+/* --- Brief Export --- */
+.exportBar {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.625rem 1.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.exportBtn {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  background: none;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius);
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.exportBtn:hover {
+  border-color: var(--color-coral);
+  color: var(--color-coral);
+}
+
 /* --- Brief Chat --- */
 .chatToggle {
   padding: 0.75rem 1.5rem;
-  border-top: 1px solid #f0ebe5;
+  border-top: 1px solid var(--color-border);
 }
 
 .chatToggleBtn {
@@ -301,8 +326,8 @@
 }
 
 .chatSection {
-  border-top: 1px solid #f0ebe5;
-  background: #faf8f5;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
 }
 
 .chatHeader {
@@ -361,7 +386,7 @@
 }
 
 .chatAssistant {
-  background: white;
+  background: var(--color-surface);
   color: var(--color-dark);
   align-self: flex-start;
   border-bottom-left-radius: 2px;
@@ -379,9 +404,9 @@
   font-family: var(--font-ui);
   font-size: 0.8125rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #e0dbd5;
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius);
-  background: white;
+  background: var(--color-surface);
   color: var(--color-dark);
 }
 
