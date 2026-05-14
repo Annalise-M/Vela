@@ -293,4 +293,11 @@
 @media (max-width: 640px) {
   .page { padding: 1rem; }
   .previewGrid { grid-template-columns: repeat(2, 1fr); }
+  .removeBtn { width: 32px; height: 32px; font-size: 16px; }
+  .generateBtn { min-height: 48px; }
+  .dropzone { padding: 1.5rem 1rem; }
+}
+
+@media (max-width: 400px) {
+  .previewGrid { grid-template-columns: 1fr; }
 }

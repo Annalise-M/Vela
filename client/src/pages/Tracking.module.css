@@ -691,9 +691,16 @@
   .page { padding: 1rem; }
   .pulseGrid { grid-template-columns: repeat(2, 1fr); }
   .addForm { grid-template-columns: 1fr; }
-  .listingTable { font-size: 0.75rem; }
+  .panel { padding: 1rem; overflow-x: auto; }
+  .listingTable { font-size: 0.75rem; min-width: 480px; }
   .listingTable th,
   .listingTable td { padding: 0.5rem; }
   .filterBar { gap: 0.25rem; }
+  .filterPill { padding: 0.375rem 0.75rem; min-height: 44px; display: inline-flex; align-items: center; }
   .ctrRow { flex-direction: column; align-items: flex-start; }
+  .deleteBtn { width: 44px; height: 44px; font-size: 1.25rem; }
+  .addBtn { min-height: 44px; }
+  .cancelBtn { min-height: 44px; }
+  .addResultBtn { min-height: 44px; }
+  .expHeader { flex-wrap: wrap; }
 }

@@ -74,3 +74,8 @@
 .dashboardLink:hover {
   text-decoration: underline;
 }
+
+@media (max-width: 640px) {
+  .page { padding: 1rem; }
+  .card { padding: 2rem 1.5rem; }
+}

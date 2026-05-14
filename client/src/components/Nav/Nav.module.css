@@ -5,6 +5,7 @@
   padding: 1rem 2rem;
   background-color: white;
   box-shadow: var(--shadow);
+  position: relative;
 }
 
 .logo {
@@ -35,4 +36,86 @@
 .active {
   color: var(--color-coral);
   font-weight: 600;
+}
+
+/* Hamburger button — hidden on desktop */
+.hamburger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.bar {
+  display: block;
+  width: 24px;
+  height: 2px;
+  background: var(--color-dark);
+  border-radius: 1px;
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+
+.barOpen:nth-child(1) {
+  transform: translateY(7px) rotate(45deg);
+}
+
+.barOpen:nth-child(2) {
+  opacity: 0;
+}
+
+.barOpen:nth-child(3) {
+  transform: translateY(-7px) rotate(-45deg);
+}
+
+@media (max-width: 640px) {
+  .nav {
+    padding: 0.75rem 1rem;
+  }
+
+  .hamburger {
+    display: flex;
+  }
+
+  .links {
+    display: none;
+    flex-direction: column;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    padding: 0.5rem 0;
+    z-index: 100;
+    gap: 0;
+  }
+
+  .linksOpen {
+    display: flex;
+  }
+
+  .links li {
+    border-bottom: 1px solid #f0ebe5;
+  }
+
+  .links li:last-child {
+    border-bottom: none;
+  }
+
+  .link {
+    display: block;
+    padding: 0.875rem 1.5rem;
+    font-size: 1rem;
+  }
+
+  .link:hover {
+    background: #faf8f5;
+  }
 }
