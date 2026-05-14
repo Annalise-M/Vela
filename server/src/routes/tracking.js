@@ -6,36 +6,37 @@ const {
 } = require('../db/database');
 const router = express.Router();
 
-router.get('/overview', (req, res) => {
+router.get('/overview', async (req, res) => {
   try {
-    const pulse = getShopPulse();
-    const listings = getListingPulse();
-    const experiments = getExperiments();
-    const milestones = getMilestones();
-    const settings = getSettings();
+    const [pulse, listings, experiments, milestones, settings] = await Promise.all([
+      getShopPulse(),
+      getListingPulse(),
+      getExperiments(),
+      getMilestones(),
+      getSettings(),
+    ]);
 
     const launchDate = new Date(settings.launch_date || '2026-04-11');
     const daysSinceLaunch = Math.floor((Date.now() - launchDate.getTime()) / 86400000);
     const stage = settings.stage || 'pre-first-sale';
 
-    // Find the current milestone (first unachieved)
     const currentIdx = milestones.findIndex(m => !m.achieved);
 
     res.json({
       shopPulse: {
-        visits30d: pulse.visits_30d,
-        adImpressions30d: pulse.ad_impressions,
-        adClicks30d: pulse.ad_clicks,
-        blendedCTR: pulse.blended_ctr,
-        warmLeads: pulse.warm_leads,
-        sales: pulse.sales,
+        visits30d: pulse?.visits_30d || 0,
+        adImpressions30d: pulse?.ad_impressions || 0,
+        adClicks30d: pulse?.ad_clicks || 0,
+        blendedCTR: pulse?.blended_ctr || '0%',
+        warmLeads: pulse?.warm_leads || 0,
+        sales: pulse?.sales || 0,
         daysSinceLaunch,
         stage,
-        lastBriefDate: pulse.last_brief_date,
+        lastBriefDate: pulse?.last_brief_date,
       },
       listingPulse: listings.map(l => ({
         name: l.name,
-        ctr: l.ctr,
+        ctr: parseFloat(l.ctr) || 0,
         signal: l.signal,
         trend: l.trend,
       })),
@@ -47,8 +48,8 @@ router.get('/overview', (req, res) => {
         description: e.description,
         result: e.result,
         confirmed: !!e.confirmed,
-        ctrBefore: e.ctr_before,
-        ctrAfter: e.ctr_after,
+        ctrBefore: e.ctr_before ? parseFloat(e.ctr_before) : null,
+        ctrAfter: e.ctr_after ? parseFloat(e.ctr_after) : null,
       })),
       milestones: milestones.map((m, i) => ({
         id: m.id,
@@ -64,13 +65,13 @@ router.get('/overview', (req, res) => {
   }
 });
 
-router.post('/experiment', (req, res) => {
+router.post('/experiment', async (req, res) => {
   try {
     const { type, listing, description, date } = req.body;
     if (!type || !listing || !description) {
       return res.status(400).json({ error: 'type, listing, and description are required' });
     }
-    const experiment = addExperiment({ type, listing, description, date });
+    const experiment = await addExperiment({ type, listing, description, date });
     res.status(201).json(experiment);
   } catch (err) {
     console.error('Add experiment error:', err);
@@ -78,10 +79,10 @@ router.post('/experiment', (req, res) => {
   }
 });
 
-router.patch('/experiment/:id', (req, res) => {
+router.patch('/experiment/:id', async (req, res) => {
   try {
     const { result, confirmed, ctrBefore, ctrAfter } = req.body;
-    const experiment = updateExperiment(req.params.id, { result, confirmed, ctrBefore, ctrAfter });
+    const experiment = await updateExperiment(req.params.id, { result, confirmed, ctrBefore, ctrAfter });
     if (!experiment) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
@@ -92,9 +93,9 @@ router.patch('/experiment/:id', (req, res) => {
   }
 });
 
-router.delete('/experiment/:id', (req, res) => {
+router.delete('/experiment/:id', async (req, res) => {
   try {
-    const experiment = deleteExperiment(req.params.id);
+    const experiment = await deleteExperiment(req.params.id);
     if (!experiment) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
@@ -105,10 +106,12 @@ router.delete('/experiment/:id', (req, res) => {
   }
 });
 
-router.get('/memory', (req, res) => {
+router.get('/memory', async (req, res) => {
   try {
-    const briefs = getBriefs({ limit: 5 });
-    const total = getBriefCount();
+    const [briefs, total] = await Promise.all([
+      getBriefs({ limit: 5 }),
+      getBriefCount(),
+    ]);
     res.json({
       totalBriefs: total,
       insights: briefs

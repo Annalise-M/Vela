@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { API } from '../api';
 import styles from './Settings.module.css';
 
 const NICHE_OPTIONS = ['PCOS', 'Health & Wellness', 'Professional Services', 'Digital Products', 'Other'];
@@ -16,7 +17,7 @@ function Settings() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    fetch('/settings')
+    fetch(`${API}/settings`)
       .then(res => {
         if (!res.ok) throw new Error('Failed to load settings');
         return res.json();
@@ -33,7 +34,7 @@ function Settings() {
   async function handleSave() {
     setSaving(true);
     try {
-      const res = await fetch('/settings/save', {
+      const res = await fetch(`${API}/settings/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),

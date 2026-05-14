@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import BriefCard from '../components/BriefCard/BriefCard';
+import { API } from '../api';
 import styles from './Dashboard.module.css';
 
 const LABEL_OPTIONS = [
@@ -28,8 +29,8 @@ function Dashboard() {
 
   useEffect(() => {
     Promise.all([
-      fetch('/auth/etsy/status').then(r => r.json()),
-      fetch('/settings').then(r => r.json()),
+      fetch(`${API}/auth/etsy/status`).then(r => r.json()),
+      fetch(`${API}/settings`).then(r => r.json()),
     ]).then(([auth, sett]) => {
       setConnected(auth.connected);
       setSettings(sett);
@@ -89,7 +90,7 @@ function Dashboard() {
         formData.append('labels', JSON.stringify(files.map(f => f.label)));
       }
 
-      const res = await fetch('/brief/generate', {
+      const res = await fetch(`${API}/brief/generate`, {
         method: 'POST',
         body: files.length > 0 ? formData : JSON.stringify({}),
         headers: files.length > 0 ? undefined : { 'Content-Type': 'application/json' },

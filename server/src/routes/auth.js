@@ -9,7 +9,7 @@ function base64url(buffer) {
 
 // Refresh an expired access token
 async function refreshAccessToken(shopId) {
-  const token = getToken(shopId);
+  const token = await getToken(shopId);
   if (!token || !token.refresh_token) return null;
 
   const res = await fetch('https://api.etsy.com/v3/public/oauth/token', {
@@ -29,7 +29,7 @@ async function refreshAccessToken(shopId) {
   }
 
   const expiresAt = new Date(Date.now() + data.expires_in * 1000).toISOString();
-  saveToken(shopId, {
+  await saveToken(shopId, {
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
     expiresAt,
@@ -40,57 +40,62 @@ async function refreshAccessToken(shopId) {
 
 // Get a valid access token, refreshing if expired
 async function getValidToken(shopId) {
-  const token = getToken(shopId);
+  const token = await getToken(shopId);
   if (!token) return null;
 
   if (token.expires_at && new Date(token.expires_at) < new Date()) {
-    const refreshed = await refreshAccessToken(shopId);
-    return refreshed;
+    return await refreshAccessToken(shopId);
   }
 
   return token.access_token;
 }
 
 // Step 1 — Start OAuth flow
-router.get('/etsy/start', (req, res) => {
-  const codeVerifier = base64url(crypto.randomBytes(32));
-  const codeChallenge = base64url(crypto.createHash('sha256').update(codeVerifier).digest());
-  const state = base64url(crypto.randomBytes(16));
+router.get('/etsy/start', async (req, res) => {
+  try {
+    const codeVerifier = base64url(crypto.randomBytes(32));
+    const codeChallenge = base64url(crypto.createHash('sha256').update(codeVerifier).digest());
+    const state = base64url(crypto.randomBytes(16));
 
-  // Store in SQLite with 10-minute expiry
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  saveOAuthState(state, codeVerifier, expiresAt);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await saveOAuthState(state, codeVerifier, expiresAt);
 
-  const params = new URLSearchParams({
-    response_type: 'code',
-    redirect_uri: 'http://localhost:3003/auth/etsy/callback',
-    scope: 'shops_r listings_r transactions_r',
-    client_id: process.env.ETSY_API_KEY,
-    state,
-    code_challenge: codeChallenge,
-    code_challenge_method: 'S256',
-  });
+    const serverUrl = process.env.SERVER_URL || 'http://localhost:3003';
+    const params = new URLSearchParams({
+      response_type: 'code',
+      redirect_uri: `${serverUrl}/api/auth/etsy/callback`,
+      scope: 'shops_r listings_r transactions_r',
+      client_id: process.env.ETSY_API_KEY,
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+    });
 
-  res.redirect(`https://www.etsy.com/oauth/connect?${params}`);
+    res.redirect(`https://www.etsy.com/oauth/connect?${params}`);
+  } catch (err) {
+    console.error('OAuth start error:', err);
+    res.status(500).json({ error: 'Failed to start OAuth flow' });
+  }
 });
 
 // Step 2 — Handle callback
 router.get('/etsy/callback', async (req, res) => {
   const { code, state } = req.query;
 
-  const oauthRow = state ? getOAuthState(state) : null;
+  const oauthRow = state ? await getOAuthState(state) : null;
   if (!oauthRow) {
     return res.status(403).json({ error: 'State mismatch or expired — possible CSRF attack' });
   }
 
   try {
+    const serverUrl = process.env.SERVER_URL || 'http://localhost:3003';
     const tokenRes = await fetch('https://api.etsy.com/v3/public/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'authorization_code',
         client_id: process.env.ETSY_API_KEY,
-        redirect_uri: 'http://localhost:3003/auth/etsy/callback',
+        redirect_uri: `${serverUrl}/api/auth/etsy/callback`,
         code,
         code_verifier: oauthRow.verifier,
       }),
@@ -103,13 +108,11 @@ router.get('/etsy/callback', async (req, res) => {
       return res.status(tokenRes.status).json({ error: 'Token exchange failed', details: tokenData });
     }
 
-    // Clear OAuth flow state
-    deleteOAuthState(state);
+    await deleteOAuthState(state);
 
-    // Save tokens to SQLite
     const shopId = process.env.ETSY_SHOP_ID || 'default';
     const expiresAt = new Date(Date.now() + tokenData.expires_in * 1000).toISOString();
-    saveToken(shopId, {
+    await saveToken(shopId, {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       expiresAt,
@@ -124,10 +127,14 @@ router.get('/etsy/callback', async (req, res) => {
 });
 
 // Step 3 — Check connection status
-router.get('/etsy/status', (req, res) => {
-  const shopId = process.env.ETSY_SHOP_ID || 'default';
-  const token = getToken(shopId);
-  res.json({ connected: !!token });
+router.get('/etsy/status', async (req, res) => {
+  try {
+    const shopId = process.env.ETSY_SHOP_ID || 'default';
+    const token = await getToken(shopId);
+    res.json({ connected: !!token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { API } from '../api';
 import styles from './Connect.module.css';
 
 function Connect() {
   const [connected, setConnected] = useState(null);
 
   useEffect(() => {
-    fetch('/auth/etsy/status')
+    fetch(`${API}/auth/etsy/status`)
       .then(res => res.json())
       .then(data => setConnected(data.connected))
       .catch(() => setConnected(false));
@@ -35,7 +36,7 @@ function Connect() {
         <p className={styles.subtext}>
           Vela needs read access to your shop data to generate your daily brief.
         </p>
-        <a href="/auth/etsy/start" className={styles.connectBtn}>
+        <a href={`${API}/auth/etsy/start`} className={styles.connectBtn}>
           Connect with Etsy
         </a>
       </div>

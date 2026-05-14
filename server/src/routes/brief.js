@@ -2,7 +2,11 @@ const express = require('express');
 const multer = require('multer');
 const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot, analyzeMultipleScreenshots } = require('../services/visionService');
+const { getBriefs } = require('../db/database');
 const router = express.Router();
+
+const BRIEF_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
+const DAILY_BRIEF_LIMIT = 5;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -15,10 +19,22 @@ const upload = multer({
 
 router.post('/generate', upload.array('screenshots', 6), async (req, res) => {
   try {
+    // Rate limit: max 5 briefs per day
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todaysBriefs = await getBriefs({});
+    const todayCount = todaysBriefs.filter(
+      b => new Date(b.date) >= todayStart
+    ).length;
+    if (todayCount >= DAILY_BRIEF_LIMIT) {
+      return res.status(429).json({
+        error: `Daily limit reached (${DAILY_BRIEF_LIMIT} briefs per day). Try again tomorrow.`,
+      });
+    }
+
     let screenshotAnalysis = null;
 
     if (req.files && req.files.length > 0) {
-      // Parse labels from form data (JSON string or comma-separated)
       let labels = [];
       if (req.body.labels) {
         try {
@@ -37,22 +53,34 @@ router.post('/generate', upload.array('screenshots', 6), async (req, res) => {
         screenshotAnalysis = await analyzeMultipleScreenshots(req.files, labels);
       }
     } else if (req.body.screenshotAnalysis) {
-      // Backward compat: accept pre-analyzed JSON
       screenshotAnalysis = typeof req.body.screenshotAnalysis === 'string'
         ? JSON.parse(req.body.screenshotAnalysis)
         : req.body.screenshotAnalysis;
     }
 
-    const brief = await generateBrief({ screenshotAnalysis });
+    // Timeout: 2 minutes max for brief generation
+    const briefPromise = generateBrief({ screenshotAnalysis });
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Brief generation timed out after 2 minutes')), BRIEF_TIMEOUT_MS)
+    );
+
+    const brief = await Promise.race([briefPromise, timeoutPromise]);
     res.json(brief);
   } catch (err) {
     console.error('Brief generation error:', err);
-    res.status(500).json({ error: 'Failed to generate brief', details: err.message });
+    const status = err.message.includes('timed out') ? 504 : 500;
+    res.status(status).json({ error: 'Failed to generate brief', details: err.message });
   }
 });
 
-router.get('/history', (req, res) => {
-  res.json(getBriefHistory());
+router.get('/history', async (req, res) => {
+  try {
+    const history = await getBriefHistory();
+    res.json(history);
+  } catch (err) {
+    console.error('Brief history error:', err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;

@@ -34,7 +34,7 @@ function cosineSimilarity(vecA, vecB) {
 
 async function findSimilarBriefs(queryText, limit = 3) {
   const queryEmbedding = await generateEmbedding(queryText);
-  const allBriefs = getAllBriefEmbeddings();
+  const allBriefs = await getAllBriefEmbeddings();
 
   const today = new Date().toISOString().split('T')[0];
 

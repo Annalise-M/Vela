@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { API } from '../api';
 import styles from './Tracking.module.css';
 
 const MILESTONE_DESCRIPTIONS = {
@@ -31,14 +32,14 @@ function Tracking() {
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(() => {
-    fetch('/tracking/overview')
+    fetch(`${API}/tracking/overview`)
       .then(res => {
         if (!res.ok) throw new Error('Failed to load tracking data');
         return res.json();
       })
       .then(setData)
       .catch(err => setError(err.message));
-    fetch('/tracking/memory')
+    fetch(`${API}/tracking/memory`)
       .then(res => res.ok ? res.json() : null)
       .then(setMemory)
       .catch(() => {});
@@ -171,7 +172,7 @@ function ExperimentLog({ experiments, onRefresh }) {
     if (!form.listing.trim() || !form.description.trim()) return;
     setSubmitting(true);
     try {
-      const res = await fetch('/tracking/experiment', {
+      const res = await fetch(`${API}/tracking/experiment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
@@ -196,7 +197,7 @@ function ExperimentLog({ experiments, onRefresh }) {
         ctrBefore: resultForm.ctrBefore ? parseFloat(resultForm.ctrBefore) : null,
         ctrAfter: resultForm.ctrAfter ? parseFloat(resultForm.ctrAfter) : null,
       };
-      const res = await fetch(`/tracking/experiment/${expId}`, {
+      const res = await fetch(`${API}/tracking/experiment/${expId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -215,7 +216,7 @@ function ExperimentLog({ experiments, onRefresh }) {
   async function handleDelete(expId) {
     if (!window.confirm("Delete this experiment? This can't be undone.")) return;
     try {
-      const res = await fetch(`/tracking/experiment/${expId}`, { method: 'DELETE' });
+      const res = await fetch(`${API}/tracking/experiment/${expId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete');
       onRefresh();
     } catch (err) {
