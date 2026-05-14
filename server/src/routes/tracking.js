@@ -2,19 +2,27 @@ const express = require('express');
 const {
   getShopPulse, getListingPulse, getExperiments, getMilestones,
   addExperiment, updateExperiment, deleteExperiment, getSettings,
-  getBriefs, getBriefCount,
+  getBriefs, getBriefCount, getListingPulseHistory, getListingExperiments,
 } = require('../db/database');
 const router = express.Router();
 
 router.get('/overview', async (req, res) => {
   try {
-    const [pulse, listings, experiments, milestones, settings] = await Promise.all([
+    const [pulse, listings, experiments, milestones, settings, listingHistory] = await Promise.all([
       getShopPulse(),
       getListingPulse(),
       getExperiments(),
       getMilestones(),
       getSettings(),
+      getListingPulseHistory(),
     ]);
+
+    // Group history by listing name for sparklines
+    const historyByListing = {};
+    for (const row of listingHistory) {
+      if (!historyByListing[row.listing_name]) historyByListing[row.listing_name] = [];
+      historyByListing[row.listing_name].push({ ctr: parseFloat(row.ctr) || 0, date: row.recorded_at });
+    }
 
     const launchDate = new Date(settings.launch_date || '2026-04-11');
     const daysSinceLaunch = Math.floor((Date.now() - launchDate.getTime()) / 86400000);
@@ -39,6 +47,7 @@ router.get('/overview', async (req, res) => {
         ctr: parseFloat(l.ctr) || 0,
         signal: l.signal,
         trend: l.trend,
+        history: historyByListing[l.name] || [],
       })),
       experiments: experiments.map(e => ({
         id: e.id,
@@ -58,9 +67,51 @@ router.get('/overview', async (req, res) => {
         achievedAt: m.achieved_at,
         current: i === currentIdx,
       })),
+      goals: {
+        salesGoal: settings.sales_goal ? parseInt(settings.sales_goal) : null,
+        goalDate: settings.goal_date || null,
+        visitsGoal: settings.visits_goal ? parseInt(settings.visits_goal) : null,
+        currentSales: pulse?.sales || 0,
+        currentVisits: pulse?.visits_30d || 0,
+      },
     });
   } catch (err) {
     console.error('Tracking overview error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/listing/:name', async (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const [history, experiments] = await Promise.all([
+      getListingPulseHistory(),
+      getListingExperiments(name),
+    ]);
+    const listingHistory = history
+      .filter(h => h.listing_name === name)
+      .map(h => ({ ctr: parseFloat(h.ctr) || 0, date: h.recorded_at }));
+
+    // Find mentions in briefs
+    const briefs = await getBriefs();
+    const mentions = briefs
+      .filter(b => b.markdown && b.markdown.toLowerCase().includes(name.toLowerCase()))
+      .slice(0, 10)
+      .map(b => ({ id: b.id, date: b.date, headline: b.headline }));
+
+    res.json({
+      name,
+      history: listingHistory,
+      experiments: experiments.map(e => ({
+        id: e.id, date: e.date, type: e.type, listing: e.listing,
+        description: e.description, result: e.result, confirmed: !!e.confirmed,
+        ctrBefore: e.ctr_before ? parseFloat(e.ctr_before) : null,
+        ctrAfter: e.ctr_after ? parseFloat(e.ctr_after) : null,
+      })),
+      mentions,
+    });
+  } catch (err) {
+    console.error('Listing detail error:', err);
     res.status(500).json({ error: err.message });
   }
 });

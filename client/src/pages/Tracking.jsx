@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { API } from '../api';
 import TrendChart from '../components/TrendChart/TrendChart';
+import Sparkline from '../components/Sparkline/Sparkline';
 import styles from './Tracking.module.css';
 
 const MILESTONE_DESCRIPTIONS = {
@@ -31,6 +32,8 @@ function Tracking() {
   const [data, setData] = useState(null);
   const [memory, setMemory] = useState(null);
   const [trendData, setTrendData] = useState(null);
+  const [selectedListing, setSelectedListing] = useState(null);
+  const [listingDetail, setListingDetail] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(() => {
@@ -56,6 +59,15 @@ function Tracking() {
     const interval = setInterval(fetchData, 60_000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  function handleSelectListing(name) {
+    setSelectedListing(name);
+    setListingDetail(null);
+    fetch(`${API}/tracking/listing/${encodeURIComponent(name)}`)
+      .then(res => res.ok ? res.json() : null)
+      .then(setListingDetail)
+      .catch(() => setListingDetail(null));
+  }
 
   if (error) {
     return <div className={styles.page}><p className={styles.error} role="alert">{error}</p></div>;
@@ -92,6 +104,10 @@ function Tracking() {
         {data.shopPulse.lastBriefDate && ` \u00B7 Last brief ${new Date(data.shopPulse.lastBriefDate).toLocaleDateString()}`}
       </p>
 
+      {data.goals && (data.goals.salesGoal || data.goals.visitsGoal) && (
+        <GoalProgress goals={data.goals} />
+      )}
+
       <ShopPulse pulse={data.shopPulse} />
 
       <section className={styles.panel} aria-label="Trends">
@@ -99,10 +115,85 @@ function Tracking() {
         <TrendChart data={trendData} />
       </section>
 
-      <ListingPulse listings={data.listingPulse} />
+      {selectedListing ? (
+        <ListingDetail
+          detail={listingDetail}
+          name={selectedListing}
+          onBack={() => { setSelectedListing(null); setListingDetail(null); }}
+        />
+      ) : (
+        <ListingPulse listings={data.listingPulse} onSelect={handleSelectListing} />
+      )}
       <ExperimentLog experiments={data.experiments} onRefresh={fetchData} />
       <MilestoneTracker milestones={data.milestones} warmLeads={data.shopPulse.warmLeads} />
       <MemoryInsights memory={memory} />
+    </div>
+  );
+}
+
+function GoalProgress({ goals }) {
+  const { salesGoal, goalDate, visitsGoal, currentSales, currentVisits } = goals;
+
+  const daysLeft = goalDate
+    ? Math.ceil((new Date(goalDate) - Date.now()) / 86400000)
+    : null;
+
+  return (
+    <section className={styles.panel} aria-label="Goals">
+      <h2 className={styles.panelTitle}>Goals</h2>
+      <div className={styles.goalGrid}>
+        {salesGoal && (
+          <GoalCard
+            label="Sales"
+            current={currentSales}
+            target={salesGoal}
+            color="#c97b5a"
+          />
+        )}
+        {visitsGoal && (
+          <GoalCard
+            label="Monthly Visits"
+            current={currentVisits}
+            target={visitsGoal}
+            color="#7a9e7e"
+          />
+        )}
+        {goalDate && daysLeft != null && (
+          <div className={styles.goalCard}>
+            <span className={styles.goalLabel}>Target Date</span>
+            <span className={styles.goalValue}>
+              {new Date(goalDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            </span>
+            <span className={styles.goalHint}>
+              {daysLeft > 0 ? `${daysLeft} days left` : 'Target reached'}
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function GoalCard({ label, current, target, color }) {
+  const pct = Math.min((current / target) * 100, 100);
+  return (
+    <div className={styles.goalCard}>
+      <span className={styles.goalLabel}>{label}</span>
+      <span className={styles.goalValue}>{current} / {target}</span>
+      <div
+        className={styles.goalBar}
+        role="progressbar"
+        aria-valuenow={current}
+        aria-valuemin={0}
+        aria-valuemax={target}
+        aria-label={`${label}: ${current} of ${target}`}
+      >
+        <div
+          className={styles.goalBarFill}
+          style={{ width: `${pct}%`, background: color }}
+        />
+      </div>
+      <span className={styles.goalPct}>{Math.round(pct)}%</span>
     </div>
   );
 }
@@ -132,7 +223,7 @@ function PulseItem({ label, value }) {
   );
 }
 
-function ListingPulse({ listings }) {
+function ListingPulse({ listings, onSelect }) {
   if (!listings.length) return null;
 
   const trendIcon = (trend) => {
@@ -148,14 +239,29 @@ function ListingPulse({ listings }) {
         <thead>
           <tr>
             <th>Listing</th>
+            <th>Trend</th>
             <th>CTR</th>
             <th>Signal</th>
           </tr>
         </thead>
         <tbody>
           {listings.map(l => (
-            <tr key={l.name}>
+            <tr
+              key={l.name}
+              className={styles.listingRow}
+              onClick={() => onSelect(l.name)}
+              onKeyDown={e => e.key === 'Enter' && onSelect(l.name)}
+              tabIndex={0}
+              role="button"
+              aria-label={`View details for ${l.name}`}
+            >
               <td>{l.name}</td>
+              <td>
+                <Sparkline
+                  data={l.history}
+                  color={l.signal === 'strong' ? '#7a9e7e' : l.signal === 'watch' ? '#e6a817' : '#8a8a8a'}
+                />
+              </td>
               <td>
                 {l.ctr > 0 ? `${l.ctr}%` : '\u2014'}
                 {trendIcon(l.trend)}
@@ -449,6 +555,89 @@ function MilestoneTracker({ milestones, warmLeads }) {
           );
         })}
       </div>
+    </section>
+  );
+}
+
+function ListingDetail({ detail, name, onBack }) {
+  return (
+    <section className={styles.panel} aria-label={`${name} details`}>
+      <button className={styles.backBtn} onClick={onBack} aria-label="Back to Listing Pulse">
+        &larr; Back to Listing Pulse
+      </button>
+      <h2 className={styles.panelTitle}>{name}</h2>
+
+      {!detail ? (
+        <p className={styles.loadingText} role="status">Loading listing data...</p>
+      ) : (
+        <>
+          {/* CTR History Chart */}
+          {detail.history.length >= 2 ? (
+            <div className={styles.detailSection}>
+              <h3 className={styles.detailSubtitle}>CTR Over Time</h3>
+              <TrendChart data={detail.history.map(h => ({
+                date: h.date,
+                ctr: h.ctr,
+              }))} metrics={[{ key: 'ctr', label: 'CTR %', color: '#c97b5a' }]} />
+            </div>
+          ) : (
+            <p className={styles.detailEmpty}>Not enough CTR history yet for this listing.</p>
+          )}
+
+          {/* Experiments */}
+          <div className={styles.detailSection}>
+            <h3 className={styles.detailSubtitle}>
+              Experiments ({detail.experiments.length})
+            </h3>
+            {detail.experiments.length === 0 ? (
+              <p className={styles.detailEmpty}>No experiments logged for this listing.</p>
+            ) : (
+              <ul className={styles.expList}>
+                {detail.experiments.map(e => (
+                  <li key={e.id} className={styles.expItem}>
+                    <div className={styles.expHeader}>
+                      <span className={styles.expType}>{e.type.replace(/_/g, ' ')}</span>
+                      <span className={styles.expDate}>{e.date}</span>
+                    </div>
+                    <div className={styles.expDesc}>{e.description}</div>
+                    {e.result && (
+                      <div className={styles.expResult}>
+                        {e.result}
+                        {e.ctrBefore != null && e.ctrAfter != null && (
+                          <span className={styles.ctrBadge}>
+                            CTR: {e.ctrBefore}% &rarr; {e.ctrAfter}%
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Brief Mentions */}
+          <div className={styles.detailSection}>
+            <h3 className={styles.detailSubtitle}>
+              Brief Mentions ({detail.mentions.length})
+            </h3>
+            {detail.mentions.length === 0 ? (
+              <p className={styles.detailEmpty}>This listing hasn't been mentioned in any briefs yet.</p>
+            ) : (
+              <ul className={styles.mentionList}>
+                {detail.mentions.map(m => (
+                  <li key={m.id} className={styles.mentionItem}>
+                    <span className={styles.mentionDate}>
+                      {new Date(m.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    </span>
+                    <span className={styles.mentionHeadline}>{m.headline}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

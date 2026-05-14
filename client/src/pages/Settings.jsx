@@ -158,6 +158,55 @@ function Settings() {
       </div>
 
       <div className={styles.panel}>
+        <h2 className={styles.panelTitle}>Goals</h2>
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="sales-goal">Sales target</label>
+          <input
+            id="sales-goal"
+            className={styles.input}
+            type="number"
+            min="0"
+            value={form.salesGoal || ''}
+            onChange={e => update('salesGoal', e.target.value)}
+            placeholder="e.g. 10"
+          />
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="goal-date">Target date</label>
+          <input
+            id="goal-date"
+            className={styles.input}
+            type="date"
+            value={form.goalDate || ''}
+            onChange={e => update('goalDate', e.target.value)}
+          />
+          {form.goalDate && (() => {
+            const days = Math.ceil((new Date(form.goalDate) - Date.now()) / 86400000);
+            return days > 0 ? (
+              <p className={styles.hint}>{days} days remaining</p>
+            ) : (
+              <p className={styles.hint}>Target date has passed</p>
+            );
+          })()}
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="visits-goal">Monthly visits target</label>
+          <input
+            id="visits-goal"
+            className={styles.input}
+            type="number"
+            min="0"
+            value={form.visitsGoal || ''}
+            onChange={e => update('visitsGoal', e.target.value)}
+            placeholder="e.g. 500"
+          />
+        </div>
+      </div>
+
+      <div className={styles.panel}>
         <h2 className={styles.panelTitle}>Agent Preferences</h2>
 
         <fieldset className={styles.field}>

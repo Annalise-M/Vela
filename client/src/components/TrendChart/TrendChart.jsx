@@ -10,7 +10,7 @@ import {
 } from '@visx/xychart';
 import styles from './TrendChart.module.css';
 
-const METRICS = [
+const DEFAULT_METRICS = [
   { key: 'visits', label: 'Visits', color: '#c97b5a' },
   { key: 'favorites', label: 'Favorites', color: '#7a9e7e' },
   { key: 'sales', label: 'Sales', color: '#6b8cae' },
@@ -26,8 +26,9 @@ function formatDate(dateStr) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function TrendChartInner({ data, width, height }) {
-  const [active, setActive] = useState(new Set(['visits']));
+function TrendChartInner({ data, width, height, metrics }) {
+  const METRICS = metrics || DEFAULT_METRICS;
+  const [active, setActive] = useState(new Set([METRICS[0].key]));
 
   function toggle(key) {
     setActive(prev => {
@@ -137,11 +138,11 @@ function TrendChartInner({ data, width, height }) {
   );
 }
 
-export default function TrendChart({ data }) {
+export default function TrendChart({ data, metrics }) {
   return (
     <ParentSize debounceTime={100}>
       {({ width }) => (
-        <TrendChartInner data={data} width={width} height={Math.min(width * 0.5, 300)} />
+        <TrendChartInner data={data} width={width} height={Math.min(width * 0.5, 300)} metrics={metrics} />
       )}
     </ParentSize>
   );

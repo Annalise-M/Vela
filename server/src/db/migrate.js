@@ -47,6 +47,13 @@ async function migrate() {
       trend TEXT DEFAULT 'stable'
     );
 
+    CREATE TABLE IF NOT EXISTS listing_pulse_history (
+      id SERIAL PRIMARY KEY,
+      listing_name TEXT NOT NULL,
+      ctr NUMERIC DEFAULT 0,
+      recorded_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS shop_pulse (
       id INTEGER PRIMARY KEY DEFAULT 1,
       visits_30d INTEGER DEFAULT 0,

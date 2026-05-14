@@ -11,6 +11,9 @@ const keyMap = {
   brief_tone: 'briefTone',
   priority_focus: 'priorityFocus',
   notes: 'notes',
+  sales_goal: 'salesGoal',
+  goal_date: 'goalDate',
+  visits_goal: 'visitsGoal',
 };
 
 const reverseKeyMap = Object.fromEntries(

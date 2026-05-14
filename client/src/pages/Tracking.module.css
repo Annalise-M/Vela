@@ -658,6 +658,157 @@
   margin-top: 0.25rem;
 }
 
+/* --- Goal Progress --- */
+.goalGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+}
+
+.goalCard {
+  background: #faf8f5;
+  border-radius: var(--radius);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.goalLabel {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.goalValue {
+  font-family: var(--font-ui);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-dark);
+}
+
+.goalBar {
+  width: 100%;
+  height: 6px;
+  background: #e0dbd5;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 0.25rem;
+}
+
+.goalBarFill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.goalPct {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.goalHint {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  margin-top: 0.25rem;
+}
+
+/* --- Listing row clickable --- */
+.listingRow {
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.listingRow:hover {
+  background-color: #faf8f5;
+}
+
+/* --- Listing Detail --- */
+.backBtn {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-coral);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 0.75rem;
+}
+
+.backBtn:hover {
+  text-decoration: underline;
+}
+
+.loadingText {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 1.5rem 0;
+}
+
+.detailSection {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid #f0ebe5;
+}
+
+.detailSubtitle {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.75rem;
+}
+
+.detailEmpty {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 1rem 0;
+}
+
+.mentionList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.mentionItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #f0ebe5;
+}
+
+.mentionItem:last-child {
+  border-bottom: none;
+}
+
+.mentionDate {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  min-width: 4rem;
+}
+
+.mentionHeadline {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  color: var(--color-dark);
+}
+
 /* --- Skeleton --- */
 .skeleton {
   background: linear-gradient(90deg, #f0ebe5 25%, #f7f3ee 50%, #f0ebe5 75%);

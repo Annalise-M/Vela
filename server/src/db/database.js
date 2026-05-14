@@ -41,6 +41,10 @@ async function upsertListingPulse(name, ctr, signal) {
       signal = EXCLUDED.signal`,
     [name, ctr, signal]
   );
+  await query(
+    'INSERT INTO listing_pulse_history (listing_name, ctr) VALUES ($1, $2)',
+    [name, ctr]
+  );
 }
 
 async function getExperiments() {
@@ -172,12 +176,32 @@ async function getOAuthState(state) {
   return rows[0] || null;
 }
 
+async function getListingPulseHistory() {
+  const { rows } = await query(
+    `SELECT listing_name, ctr, recorded_at
+     FROM listing_pulse_history
+     ORDER BY recorded_at ASC`
+  );
+  return rows;
+}
+
+async function getListingExperiments(listingName) {
+  const { rows } = await query(
+    `SELECT * FROM experiments
+     WHERE listing ILIKE $1
+     ORDER BY date DESC`,
+    [`%${listingName}%`]
+  );
+  return rows;
+}
+
 async function deleteOAuthState(state) {
   await query('DELETE FROM oauth_state WHERE state = $1', [state]);
 }
 
 module.exports = {
   getShopPulse, updateShopPulse, getListingPulse, upsertListingPulse,
+  getListingPulseHistory, getListingExperiments,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, saveToken, getSettings, saveSetting,
   saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount,
