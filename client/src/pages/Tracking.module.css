@@ -809,6 +809,130 @@
   color: var(--color-dark);
 }
 
+/* --- Competitor Analysis --- */
+.competitorForm {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.competitorInput {
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e0dbd5;
+  border-radius: var(--radius);
+  background: white;
+  color: var(--color-dark);
+}
+
+.competitorInput:focus {
+  outline: none;
+  border-color: var(--color-coral);
+}
+
+.competitorBtn {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  background: var(--color-coral);
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 0.2s;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.competitorBtn:hover {
+  background: #b56a4a;
+}
+
+.competitorBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.competitorResult {
+  margin-top: 1rem;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-dark);
+  line-height: 1.7;
+}
+
+/* --- SEO Assistant --- */
+.seoBtn {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  background: var(--color-coral);
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 0.2s;
+  min-height: 44px;
+}
+
+.seoBtn:hover {
+  background: #b56a4a;
+}
+
+.seoResult {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-dark);
+  line-height: 1.7;
+}
+
+.seoHeading {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--color-coral);
+  margin: 1rem 0 0.375rem;
+}
+
+.seoHeading:first-child {
+  margin-top: 0;
+}
+
+.seoBullet {
+  padding-left: 1rem;
+  margin-bottom: 0.25rem;
+  position: relative;
+}
+
+.seoBullet::before {
+  content: '\203A';
+  position: absolute;
+  left: 0;
+  color: var(--color-sage);
+  font-weight: 700;
+}
+
+.seoText {
+  margin-bottom: 0.375rem;
+}
+
+.seoRefresh {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--color-coral);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.25rem 0;
+  margin-top: 0.75rem;
+}
+
+.seoRefresh:hover {
+  text-decoration: underline;
+}
+
 /* --- Skeleton --- */
 .skeleton {
   background: linear-gradient(90deg, #f0ebe5 25%, #f7f3ee 50%, #f0ebe5 75%);

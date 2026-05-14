@@ -1,8 +1,11 @@
 const express = require('express');
 const multer = require('multer');
+const Anthropic = require('@anthropic-ai/sdk');
 const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot, analyzeMultipleScreenshots } = require('../services/visionService');
 const { getBriefs } = require('../db/database');
+
+const ai = new Anthropic();
 const router = express.Router();
 
 const BRIEF_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
@@ -80,6 +83,39 @@ router.get('/history', async (req, res) => {
   } catch (err) {
     console.error('Brief history error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/ask', express.json(), async (req, res) => {
+  try {
+    const { briefMarkdown, question, history } = req.body;
+    if (!briefMarkdown || !question) {
+      return res.status(400).json({ error: 'briefMarkdown and question are required' });
+    }
+
+    const messages = [];
+    if (history && Array.isArray(history)) {
+      for (const msg of history) {
+        messages.push({ role: msg.role, content: msg.content });
+      }
+    }
+    messages.push({ role: 'user', content: question });
+
+    const response = await ai.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      system: `You are Vela, an AI shop intelligence agent for Etsy sellers. The user is asking about their daily brief. Be concise, actionable, and encouraging. Reference specific data from the brief when relevant.
+
+Here is the brief they're asking about:
+${briefMarkdown}`,
+      messages,
+    });
+
+    const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
+    res.json({ answer });
+  } catch (err) {
+    console.error('Brief ask error:', err);
+    res.status(500).json({ error: 'Failed to get answer' });
   }
 });
 

@@ -280,6 +280,139 @@
   color: var(--color-dark);
 }
 
+/* --- Brief Chat --- */
+.chatToggle {
+  padding: 0.75rem 1.5rem;
+  border-top: 1px solid #f0ebe5;
+}
+
+.chatToggleBtn {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--color-coral);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.chatToggleBtn:hover {
+  text-decoration: underline;
+}
+
+.chatSection {
+  border-top: 1px solid #f0ebe5;
+  background: #faf8f5;
+}
+
+.chatHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1.5rem 0;
+}
+
+.chatTitle {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-coral);
+}
+
+.chatCloseBtn {
+  background: none;
+  border: none;
+  font-size: 1.25rem;
+  color: var(--color-muted);
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chatMessages {
+  padding: 0.75rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.chatMsg {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  max-width: 85%;
+  white-space: pre-wrap;
+}
+
+.chatUser {
+  background: var(--color-coral);
+  color: white;
+  align-self: flex-end;
+  border-bottom-right-radius: 2px;
+}
+
+.chatAssistant {
+  background: white;
+  color: var(--color-dark);
+  align-self: flex-start;
+  border-bottom-left-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.chatForm {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+}
+
+.chatInput {
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e0dbd5;
+  border-radius: var(--radius);
+  background: white;
+  color: var(--color-dark);
+}
+
+.chatInput:focus {
+  outline: none;
+  border-color: var(--color-coral);
+}
+
+.chatSendBtn {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  background: var(--color-coral);
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 0.2s;
+  min-height: 44px;
+}
+
+.chatSendBtn:hover {
+  background: #b56a4a;
+}
+
+.chatSendBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 @media (max-width: 640px) {
   .meta { flex-direction: column; gap: 0.5rem; align-items: flex-start; }
   .numbersGrid { grid-template-columns: repeat(2, 1fr); }

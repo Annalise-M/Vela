@@ -1,10 +1,13 @@
 const express = require('express');
+const Anthropic = require('@anthropic-ai/sdk');
 const {
   getShopPulse, getListingPulse, getExperiments, getMilestones,
   addExperiment, updateExperiment, deleteExperiment, getSettings,
   getBriefs, getBriefCount, getListingPulseHistory, getListingExperiments,
 } = require('../db/database');
 const router = express.Router();
+
+const ai = new Anthropic();
 
 router.get('/overview', async (req, res) => {
   try {
@@ -214,6 +217,89 @@ router.get('/memory', async (req, res) => {
   } catch (err) {
     console.error('Memory endpoint error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/seo-suggest', express.json(), async (req, res) => {
+  try {
+    const { listingName } = req.body;
+    if (!listingName) return res.status(400).json({ error: 'listingName is required' });
+
+    const settings = await getSettings();
+    const niche = settings.niche || 'general';
+    const experiments = await getListingExperiments(listingName);
+
+    const experimentContext = experiments.length > 0
+      ? `\nPast experiments on this listing:\n${experiments.map(e => `- ${e.type}: ${e.description}${e.result ? ' → ' + e.result : ''}`).join('\n')}`
+      : '';
+
+    const response = await ai.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      system: `You are Vela, an AI SEO assistant for Etsy sellers in the ${niche} niche. Provide specific, actionable SEO suggestions. Be concise.`,
+      messages: [{
+        role: 'user',
+        content: `Analyze this Etsy listing and suggest SEO improvements:
+
+Listing: "${listingName}"
+Niche: ${niche}
+${experimentContext}
+
+Provide:
+1. **Title suggestions** (2-3 optimized title variations, max 140 chars each)
+2. **Tag suggestions** (13 tags, mix of long-tail and broad)
+3. **Description tips** (3 specific improvements)
+4. **Quick wins** (2-3 things they can do right now)
+
+Format each section clearly with headers.`,
+      }],
+    });
+
+    res.json({ suggestions: response.content[0]?.text || 'No suggestions generated.' });
+  } catch (err) {
+    console.error('SEO suggest error:', err);
+    res.status(500).json({ error: 'Failed to generate SEO suggestions' });
+  }
+});
+
+router.post('/competitor-analyze', express.json(), async (req, res) => {
+  try {
+    const { competitorUrl, myListings } = req.body;
+    if (!competitorUrl) return res.status(400).json({ error: 'competitorUrl is required' });
+
+    const settings = await getSettings();
+    const niche = settings.niche || 'general';
+
+    const listingContext = myListings && myListings.length > 0
+      ? `\nMy current listings:\n${myListings.map(l => `- ${l.name} (CTR: ${l.ctr}%, Signal: ${l.signal})`).join('\n')}`
+      : '';
+
+    const response = await ai.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      system: `You are Vela, an AI competitive analysis agent for Etsy sellers in the ${niche} niche. The user is sharing a competitor listing URL. Since you cannot browse the URL, analyze based on what the URL structure reveals and provide general competitive intelligence. Be concise and actionable.`,
+      messages: [{
+        role: 'user',
+        content: `Analyze this competitor listing and help me compete:
+
+Competitor URL: ${competitorUrl}
+My niche: ${niche}
+${listingContext}
+
+Provide:
+1. **What to learn** from this competitor (based on URL/shop patterns)
+2. **Differentiation ideas** (how to stand out)
+3. **SEO opportunities** (gaps I might exploit)
+4. **Action items** (3 specific next steps)
+
+Format with clear headers.`,
+      }],
+    });
+
+    res.json({ analysis: response.content[0]?.text || 'No analysis generated.' });
+  } catch (err) {
+    console.error('Competitor analyze error:', err);
+    res.status(500).json({ error: 'Failed to analyze competitor' });
   }
 });
 

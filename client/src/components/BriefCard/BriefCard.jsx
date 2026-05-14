@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { API } from '../../api';
 import styles from './BriefCard.module.css';
 
 // Parse brief markdown into structured sections
@@ -204,10 +205,91 @@ function BriefCard({ brief, onDismiss }) {
         </div>
       )}
 
+      <BriefChat markdown={brief.markdown} />
+
       {onDismiss && (
         <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss brief">Dismiss</button>
       )}
     </article>
+  );
+}
+
+function BriefChat({ markdown }) {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  async function handleSend(e) {
+    e.preventDefault();
+    const q = input.trim();
+    if (!q || loading) return;
+
+    const userMsg = { role: 'user', content: q };
+    const updated = [...messages, userMsg];
+    setMessages(updated);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API}/brief/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          briefMarkdown: markdown,
+          question: q,
+          history: messages,
+        }),
+      });
+      const data = await res.json();
+      setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+    } catch {
+      setMessages(prev => [...prev, { role: 'assistant', content: 'Something went wrong. Try again.' }]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className={styles.chatToggle}>
+        <button className={styles.chatToggleBtn} onClick={() => setOpen(true)}>
+          Ask about this brief
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.chatSection}>
+      <div className={styles.chatHeader}>
+        <span className={styles.chatTitle}>Ask Vela</span>
+        <button className={styles.chatCloseBtn} onClick={() => setOpen(false)} aria-label="Close chat">&times;</button>
+      </div>
+      {messages.length > 0 && (
+        <div className={styles.chatMessages}>
+          {messages.map((m, i) => (
+            <div key={i} className={`${styles.chatMsg} ${m.role === 'user' ? styles.chatUser : styles.chatAssistant}`}>
+              {m.content}
+            </div>
+          ))}
+          {loading && <div className={`${styles.chatMsg} ${styles.chatAssistant}`}>Thinking...</div>}
+        </div>
+      )}
+      <form className={styles.chatForm} onSubmit={handleSend}>
+        <input
+          className={styles.chatInput}
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          placeholder="Why is my CTR low?"
+          disabled={loading}
+          aria-label="Ask a question about this brief"
+        />
+        <button className={styles.chatSendBtn} type="submit" disabled={loading || !input.trim()}>
+          Send
+        </button>
+      </form>
+    </div>
   );
 }
 
