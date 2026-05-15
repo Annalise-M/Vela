@@ -75,7 +75,7 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
 
   const currentContext = CONTEXTS[context];
 
-  const MAX_PER_CATEGORY = 4;
+  const MAX_PER_CATEGORY = 20;
 
   async function addFiles(categoryId, accepted) {
     const category = UPLOAD_CATEGORIES.find(c => c.id === categoryId);
@@ -286,7 +286,7 @@ function CategoryDropzone({ categoryId, onDrop, disabled }) {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop: handleDrop,
     accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
-    maxFiles: 4,
+    maxFiles: 20,
     maxSize: 10 * 1024 * 1024,
     disabled,
   });

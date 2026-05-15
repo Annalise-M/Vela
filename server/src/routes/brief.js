@@ -11,7 +11,7 @@ const { withRetry } = require('../utils/retry');
 const ai = new Anthropic();
 const router = express.Router();
 
-const BRIEF_TIMEOUT_MS = 4 * 60 * 1000; // 4 minutes (sequential extraction takes longer)
+const BRIEF_TIMEOUT_MS = 8 * 60 * 1000; // 8 minutes (12+ screenshots + brief + validator)
 const DAILY_BRIEF_LIMIT = parseInt(process.env.DAILY_BRIEF_LIMIT, 10) || 15;
 
 // In-memory job progress tracking
@@ -26,7 +26,7 @@ const upload = multer({
   },
 });
 
-router.post('/generate', upload.array('screenshots', 20), async (req, res) => {
+router.post('/generate', upload.array('screenshots', 50), async (req, res) => {
   const jobId = `job_${Date.now()}`;
 
   try {

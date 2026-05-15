@@ -123,8 +123,10 @@ async function generateBrief({ screenshotAnalysis }) {
     console.error('[brief] Validation error (non-fatal):', err.message);
   }
 
-  const headlineMatch = markdown.match(/###\s*1\.\s*HEADLINE\s*\n+(.+)/i);
-  const headline = headlineMatch ? headlineMatch[1].trim() : 'Daily brief generated';
+  const headlineMatch = markdown.match(/#{1,3}\s*1\.\s*HEADLINE\s*\n+(.+)/i);
+  const headline = headlineMatch
+    ? headlineMatch[1].replace(/\*\*/g, '').replace(/^[#>\s]+/, '').trim()
+    : 'Daily brief generated';
 
   const briefCount = await getBriefCount();
   const brief = {

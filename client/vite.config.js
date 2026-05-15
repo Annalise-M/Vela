@@ -8,7 +8,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:3003',
-        timeout: 180000,
+        timeout: 600000,
       },
     },
   },
