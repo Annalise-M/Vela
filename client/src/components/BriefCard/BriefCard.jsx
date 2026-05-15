@@ -104,13 +104,21 @@ function parseBullets(text) {
 
   // Fallback: bullet-based parsing
   const collapsed = text.replace(/\*\*(\d+\.\s*.+?)\*\*\n([^*\-\n])/g, '- $1 $2');
-  return collapsed.split('\n')
+  const bulletItems = collapsed.split('\n')
     .filter(l => l.trim().startsWith('-') || l.trim().match(/^\*[^*]/))
     .map(l => {
       let clean = boldToHtml(l).replace(/^[\s\-]+/, '').trim();
       return clean;
     })
     .filter(Boolean);
+
+  if (bulletItems.length > 0) return bulletItems;
+
+  // Final fallback: split on double newlines (bold paragraph style)
+  return text.split(/\n\n+/)
+    .map(p => p.trim())
+    .filter(p => p.length > 0)
+    .map(p => boldToHtml(p).replace(/\n/g, ' '));
 }
 
 // Detect positive/warning tint for number cards
