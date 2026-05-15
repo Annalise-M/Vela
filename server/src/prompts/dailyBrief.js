@@ -8,27 +8,31 @@ const shopContext = {
     abandonedCart: 'YOUFORGOTSOMETHING — 15% off (active)',
     thankYou: 'THANKYOU — 20% off (active)',
   },
-  knownExperiments: [
-    {
-      date: 'Apr 28',
-      action: 'Hero image swap — Ultimate Bundle',
-      result: 'CTR improved 0.8% → 1.5% in 72hrs',
-    },
+  heroSwapHistory: [
+    { listing: 'Ultimate PCOS Wellness Bundle', date: '2026-04-28', checkBack: '2026-05-12', status: 'confirmed-win', result: 'CTR 0.8% → 1.5%' },
+    { listing: 'Ultimate PCOS Wellness Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'Second refinement' },
+    { listing: 'PCOS Nutrition System Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'Was 0.04% CTR, swapped to emotional framing' },
+    { listing: 'PCOS TTC Journey Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'CTR dropped from 1.4% to 0%' },
+  ],
+  unswappedListings: [
+    'PCOS Recipe Collection', 'PCOS Workout Tracker', 'PCOS Supplement Tracker',
+    'PCOS Cycle Tracker', 'PCOS Fertility Tracker standalone', 'PCOS Starter Bundle',
+  ],
+  featuredOrder: ['Blood Work Tracker', 'Ultimate Wellness Bundle', 'Nutrition System Bundle', 'Wellness Foundations Bundle'],
+  listingImpressions: [
+    { name: 'Workout Tracker', impressions: '141-278', ctr: '0%', canPause: true },
+    { name: 'TTC Journey Bundle', impressions: '~80', ctr: '0%', canPause: false, reason: 'hero just swapped May 15' },
+    { name: 'Fertility Tracker standalone', impressions: '16-24', ctr: '0%', canPause: false, reason: 'too few impressions' },
+    { name: 'Cycle Tracker', impressions: '7-16', ctr: '0%', canPause: false, reason: 'too few impressions' },
   ],
   topPerformers: [
     'Wellness Foundations Bundle — 2.2% CTR',
     'Ultimate Wellness Bundle — 1.5% CTR',
-    'TTC Journey Bundle — 1.4% CTR',
-  ],
-  pauseCandidate: [
-    'Workout Tracker — 0% CTR',
-    'Cycle Tracker — 0% CTR',
-    'Fertility Tracker standalone — 0% CTR',
+    'Blood Work Tracker — 8.8% CTR (low impressions)',
   ],
 };
 
 function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext }) {
-  // Build dynamic context from settings (DB) with shopContext as fallback
   const launchDate = settings?.launch_date || '2026-04-11';
   const daysSinceLaunch = Math.floor((Date.now() - new Date(launchDate).getTime()) / 86400000);
   const stage = settings?.stage || shopContext.stage;
@@ -39,100 +43,125 @@ function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysi
   const priorityFocus = settings?.priority_focus || 'all';
   const userNotes = settings?.notes || '';
 
-  const toneInstruction = {
-    direct: 'Be extremely direct. No encouragement, no softening — just the data and the call. Short sentences.',
-    encouraging: 'Be warm and encouraging while staying actionable. Celebrate wins, frame challenges as opportunities.',
-    balanced: 'Be direct and opinionated but include enough context to explain why. The default tone.',
-  }[tone] || '';
+  const toneMap = {
+    direct: 'Be extremely direct. No encouragement — just data and the call.',
+    encouraging: 'Be warm and encouraging while staying actionable.',
+    balanced: 'Be direct and opinionated but include enough context to explain why.',
+  };
 
-  const focusInstruction = priorityFocus !== 'all'
-    ? `The seller has asked you to prioritize ${priorityFocus} insights. Weight your analysis and actions toward ${priorityFocus}.`
-    : '';
+  // Compute recent swaps (< 14 days)
+  const recentSwaps = shopContext.heroSwapHistory
+    .filter(h => (Date.now() - new Date(h.date).getTime()) / 86400000 < 14)
+    .map(h => h.listing);
+  const uniqueRecentSwaps = [...new Set(recentSwaps)];
 
-  return `You are Vela, an AI shop intelligence agent for Etsy sellers. Generate a concise, opinionated daily brief.
+  // Low impression listings
+  const lowImpressionListings = shopContext.listingImpressions
+    .filter(l => !l.canPause)
+    .map(l => `${l.name} (${l.impressions} impressions — ${l.reason})`);
 
-You are not a generic assistant. You are a sharp, experienced e-commerce advisor who notices patterns, flags problems early, and gives direct recommendations. Be specific — reference actual listing titles, actual numbers, actual trends.
+  const validPauseCandidates = shopContext.listingImpressions
+    .filter(l => l.canPause)
+    .map(l => `${l.name} (${l.impressions} impressions, ${l.ctr} CTR)`);
 
-## TONE & FOCUS
-${toneInstruction}
-${focusInstruction}
+  // ─── HARD RULES (front-loaded) ───
+  const HARD_RULES = `
+## HARD RULES — EVERY RECOMMENDATION MUST PASS THESE
 
-## SHOP CONTEXT — READ THIS FIRST
+ETSY ADS (the platform only allows shop-wide daily budget + per-listing on/off):
+  ✅ "Toggle off [listing] in Etsy Ads"
+  ✅ "Adjust daily budget to $X"
+  ✅ "Improve hero image on [listing]"
+  ❌ NEVER: "Allocate/reallocate budget to [listing]"
+  ❌ NEVER: "Increase spend/bid on [listing]"
+  ❌ NEVER: Any per-listing budget language
+  When pausing a listing, do NOT name where budget goes. Just say "toggle off."
 
-This shop is ${daysSinceLaunch} days post-launch and in the "${stage}" stage. Niche: ${niche}. Calibrate ALL advice to this reality:
-- A pre-first-sale shop with improving CTR and growing favorites is HEALTHY, not failing.
-- $12–15/month in ad spend during discovery phase is reasonable investment, not waste.
-- Zero sales at Day 31 with 4 warm leads (favorites) and decent CTR is a normal trajectory for a new Etsy shop in a competitive niche.
-- Do NOT recommend pausing ads unless CTR is also zero. Ads are buying visibility while Etsy learns where to rank this shop.
-- Do NOT treat this shop like an established shop with a conversion problem. It's a new shop building social proof.
+HERO SWAPS (do not recommend swapping these — swapped within 14 days):
+${uniqueRecentSwaps.map(l => `  ❌ ${l} — swapped recently, in observation`).join('\n')}
+  ✅ OK to recommend swaps on: ${shopContext.unswappedListings.join(', ')}
 
-### Shop Stage Details
-${JSON.stringify({ ...shopContext, daysSinceLaunch, stage, daysSinceSEOUpdate: daysSinceSEO }, null, 2)}
+PAUSE THRESHOLDS (need 150+ impressions to recommend pausing):
+  ✅ Can pause: ${validPauseCandidates.join('; ') || 'none'}
+${lowImpressionListings.map(l => `  ❌ Cannot pause: ${l}`).join('\n')}
+`;
 
-${userNotes ? `### Seller Notes\n${userNotes}\n` : ''}
+  // ─── SHOP CONTEXT (concise) ───
+  const SHOP_CONTEXT = `
+## SHOP CONTEXT
+Day ${daysSinceLaunch} post-launch. Stage: ${stage}. Niche: ${niche}. SEO updated ${daysSinceSEO} days ago.
+${shopContext.warmLeads} warm leads (favorites) with auto-offer coupons active.
+Top performers: ${shopContext.topPerformers.join('; ')}.
+Hero swap Apr 28 on Ultimate Bundle: CTR 0.8% → 1.5% (proven method).
+May 15: swapped Nutrition System, TTC Journey, refined Ultimate Bundle. Check back May 22.
+Featured order updated May 15: ${shopContext.featuredOrder.join(' → ')}.
+${userNotes ? `Seller notes: ${userNotes}` : ''}
+Calibrate advice to a pre-first-sale shop. Improving CTR and growing favorites IS progress.
+`;
 
-### What This Means for Your Analysis
-- **SEO update was ${daysSinceSEO} days ago.** Traffic trends since then are the signal. Look for post-SEO improvement in the screenshot data.
-- **${shopContext.warmLeads} favorites in the waiting room** with auto-offer coupons active (${shopContext.autoOffers.favorites}). These are real purchase signals — the funnel is working, conversion just hasn't happened yet.
-- **Known experiment results:** The hero image swap on ${shopContext.knownExperiments[0].date} drove CTR from ${shopContext.knownExperiments[0].result}. Reference this when discussing what's working.
-- **Top performers by CTR:** ${shopContext.topPerformers.join(', ')}. These are the listings to protect and double down on.
-- **Pause candidates:** ${shopContext.pauseCandidate.join(', ')}. These have 0% CTR and are dragging down the average. Recommend pausing ad spend on THESE specifically, not on the whole account.
-
+  // ─── DATA ───
+  const DATA = `
 ## TODAY'S DATA
-
-### Shop Overview (from Etsy API)
-${shopData ? JSON.stringify(shopData, null, 2) : 'Not available — shop not connected yet.'}
-
-### Active Listings (from Etsy API)
-${listings ? JSON.stringify(listings, null, 2) : 'Not available.'}
-
-### Recent Orders (from Etsy API)
-${receipts ? JSON.stringify(receipts, null, 2) : 'Not available.'}
-
-### Dashboard Screenshot Analysis (from Claude Vision)
-${screenshotAnalysis ? JSON.stringify(screenshotAnalysis, null, 2) : 'No screenshot uploaded today.'}
-
-### Previous Briefs (for context and trend comparison)
-${previousBriefs?.length ? JSON.stringify(previousBriefs.slice(0, 3), null, 2) : 'No previous briefs yet — this is the first one.'}
+Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
+Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
+Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
+Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
+Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
 ${memoryContext || ''}
+`;
 
-## YOUR TASK
+  // ─── BRIEF INSTRUCTIONS ───
+  const INSTRUCTIONS = `
+## GENERATE A DAILY BRIEF
 
-Generate a daily brief with these exact sections. Use markdown formatting.
+${toneMap[tone] || toneMap.balanced}
+${priorityFocus !== 'all' ? `Prioritize ${priorityFocus} insights.` : ''}
 
 ### 1. HEADLINE
-One sentence summarizing today's most important insight. Be specific and opinionated, not generic. Calibrate tone to shop stage — celebrate momentum for pre-first-sale shops, don't catastrophize normal early-stage metrics.
+One specific, opinionated sentence. Not generic.
 
 ### 2. KEY NUMBERS
-A quick-scan table of today's most important metrics. Include comparisons to previous data if available. Format as a simple list, not a table.
+Bullet list. One metric per bullet, short. Do NOT cram multiple listings into one bullet.
 
 ### 3. WHAT'S WORKING
-2-3 specific things going well. Reference actual listings by name, actual search terms, actual numbers. Explain WHY it matters. For a pre-first-sale shop, improving CTR, growing favorites, and post-SEO traffic gains ARE wins.
+2-3 specifics with listing names and numbers.
 
 ### 4. WHAT NEEDS ATTENTION
-2-3 specific issues or risks. Be direct — "your conversion rate dropped" not "consider monitoring conversion rates." Include the specific numbers. Distinguish between "needs fixing" and "needs patience" — a Day 31 shop with 0 sales but 4 favorites and good CTR needs patience, not panic.
+2-3 specifics. Distinguish "needs fixing" from "needs patience."
 
 ### 5. TODAY'S ACTIONS
-3-5 prioritized, concrete actions ranked by impact. Each action should be:
-- Specific enough to do in one sitting
-- Tied to actual data from above
-- Ranked: [HIGH] [MEDIUM] [LOW]
-- Stage-appropriate — don't tell a pre-first-sale shop to "scale what's working." Tell them what to optimize next.
-
-Example good action: "[HIGH] Pause ad spend on 'Workout Tracker' and 'Cycle Tracker' (0% CTR) and reallocate that budget to 'Wellness Foundations Bundle' (2.2% CTR)."
-Example bad action: "[MEDIUM] Consider optimizing your listings."
+3-5 actions ranked [HIGH] [MEDIUM] [LOW]. Each must be:
+- Specific and doable in one sitting
+- Tied to actual data
+- Compliant with ALL hard rules above
 
 ### 6. PATTERNS & MEMORY
-Note any emerging patterns worth tracking over time. Compare to previous briefs if available. Flag seasonal opportunities or risks. Track the trajectory from launch → first sale — what milestones have been hit, what's next.
+Emerging patterns, trajectory tracking, seasonal flags.
 
-## RULES
-- Be direct and opinionated. The seller is paying for insight, not hedging.
-- Every claim must reference actual data from the inputs above.
-- If data is missing (no screenshot, no API connection), say what's missing and what you'd need to give better advice.
-- Never make up numbers. If you don't have data for something, say so.
-- Keep the whole brief under 800 words. Dense, not verbose.
-- Use the seller's actual listing titles, not generic descriptions.
-- Remember: this is a Day ${daysSinceLaunch} shop. Frame everything through that lens.`;
+Keep under 800 words total. Every claim must reference actual data. Never make up numbers.
+`;
+
+  // ─── FINAL CHECK (repeated at end for recency bias) ───
+  const FINAL_CHECK = `
+## FINAL CHECK — READ BEFORE OUTPUTTING
+
+Review every action item you wrote. For each one:
+1. Does it suggest per-listing budget control (allocate, reallocate, increase bid, move spend)?
+   → Rewrite: use "toggle off" language only. Do not name a destination listing for budget.
+2. Does it recommend a hero swap on ${uniqueRecentSwaps.join(' or ')}?
+   → Remove or redirect to an untested listing: ${shopContext.unswappedListings.slice(0, 3).join(', ')}.
+3. Does it recommend pausing ${lowImpressionListings.map(l => l.split(' (')[0]).join(' or ')}?
+   → Change to "monitor — insufficient data" language.
+
+Only output after all checks pass.
+`;
+
+  return `You are Vela, an AI shop intelligence agent for Etsy sellers.
+${HARD_RULES}
+${SHOP_CONTEXT}
+${DATA}
+${INSTRUCTIONS}
+${FINAL_CHECK}`;
 }
 
 module.exports = { buildDailyBriefPrompt, shopContext };

@@ -1,21 +1,18 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { useDropzone } from 'react-dropzone';
 import BriefCard from '../components/BriefCard/BriefCard';
+import GuidedUpload from '../components/GuidedUpload/GuidedUpload';
 import { API } from '../api';
 import styles from './Dashboard.module.css';
 
-const LABEL_OPTIONS = [
-  '30-day Ads', '7-day Ads', 'Shop Stats',
-  'Traffic Sources', 'Search Terms', 'Listing Stats', 'Other',
-];
-
-const LOADING_MESSAGES = [
-  'Reading your screenshots...',
-  'Analyzing listing performance...',
-  'Comparing to your history...',
-  'Writing your brief...',
-];
+const STEP_LABELS = {
+  compress: 'Compressing images...',
+  extract: 'Reading screenshots...',
+  merge: 'Merging data sources...',
+  brief: 'Writing your brief...',
+  done: 'Complete',
+  error: 'Something went wrong',
+};
 
 function Dashboard() {
   const [connected, setConnected] = useState(null);
@@ -32,9 +29,11 @@ function Dashboard() {
     } catch { return null; }
   });
   const [generating, setGenerating] = useState(false);
-  const [loadingMsg, setLoadingMsg] = useState(0);
+  const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
   const [uploadExpanded, setUploadExpanded] = useState(false);
+  const [labelCorrections, setLabelCorrections] = useState([]);
+  const [briefCount, setBriefCount] = useState(0);
   const briefRef = useRef(null);
 
   function setBrief(b) {
@@ -55,6 +54,7 @@ function Dashboard() {
       setSettings(sett);
       if (!brief) {
         fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+          setBriefCount(briefs.length);
           const todayStart = new Date();
           todayStart.setHours(0, 0, 0, 0);
           const todayBrief = briefs.find(b => new Date(b.date) >= todayStart);
@@ -63,64 +63,31 @@ function Dashboard() {
             setBrief(todayBrief);
           }
         });
+      } else {
+        fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+          setBriefCount(briefs.length);
+        });
       }
     }).catch(() => setConnected(false));
   }, []);
 
-  useEffect(() => {
-    if (!generating) return;
-    setLoadingMsg(0);
-    const interval = setInterval(() => {
-      setLoadingMsg(i => (i + 1) % LOADING_MESSAGES.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [generating]);
-
-  const onDrop = useCallback((accepted) => {
-    const newFiles = accepted.map(file => ({
-      file,
-      preview: URL.createObjectURL(file),
-      label: 'Other',
-    }));
-    setFiles(prev => [...prev, ...newFiles].slice(0, 6));
-    setError(null);
-    setUploadExpanded(true);
-  }, []);
-
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
-    maxFiles: 6,
-    maxSize: 10 * 1024 * 1024,
-    disabled: generating,
-  });
-
-  function removeFile(index) {
-    setFiles(prev => {
-      URL.revokeObjectURL(prev[index].preview);
-      const updated = prev.filter((_, i) => i !== index);
-      if (updated.length === 0) setUploadExpanded(false);
-      return updated;
-    });
-  }
-
-  function updateLabel(index, label) {
-    setFiles(prev => prev.map((f, i) => i === index ? { ...f, label } : f));
-  }
-
   async function handleGenerate() {
     setGenerating(true);
     setError(null);
+    setProgress({ step: 'compress', detail: 'Compressing images...' });
 
     try {
       const formData = new FormData();
 
       if (files.length > 0) {
+        // Files are already compressed by GuidedUpload
         for (const f of files) {
           formData.append('screenshots', f.file);
         }
         formData.append('labels', JSON.stringify(files.map(f => f.label)));
       }
+
+      setProgress({ step: 'extract', detail: `Uploading ${files.length} screenshots...`, current: 0, total: files.length });
 
       const res = await fetch(`${API}/brief/generate`, {
         method: 'POST',
@@ -137,6 +104,8 @@ function Dashboard() {
       if (!res.ok) throw new Error(data.error || data.details || 'Failed to generate brief');
 
       if (settings?.stage) data.stage = settings.stage;
+      setLabelCorrections(data.labelCorrections || []);
+      setProgress({ step: 'done', detail: 'Brief ready!' });
       setBrief(data);
 
       files.forEach(f => URL.revokeObjectURL(f.preview));
@@ -148,6 +117,7 @@ function Dashboard() {
       }, 100);
     } catch (err) {
       setError(err.message);
+      setProgress({ step: 'error', detail: err.message });
     } finally {
       setGenerating(false);
     }
@@ -174,6 +144,12 @@ function Dashboard() {
     : null;
   const stageLabel = settings?.stage?.replace(/-/g, ' ') || '';
   const showCompactUpload = brief && !uploadExpanded && !generating;
+  const isFirstBrief = briefCount === 0 && !brief;
+
+  // Calculate total compression savings
+  const totalSavings = files.length > 0
+    ? Math.round(files.reduce((sum, f) => sum + (f.originalSize - f.compressedSize), 0) / 1024)
+    : 0;
 
   return (
     <div className={styles.page}>
@@ -201,7 +177,7 @@ function Dashboard() {
         )}
       </header>
 
-      {/* Upload section — compact when brief exists, full when no brief or expanded */}
+      {/* Upload section */}
       {(!brief || uploadExpanded || generating || files.length > 0) && (
         <section className={`${styles.uploadSection} ${brief ? styles.uploadCompact : ''}`} aria-label="Screenshot upload">
           {brief && (
@@ -212,66 +188,62 @@ function Dashboard() {
               </button>
             </div>
           )}
-          {!brief && <h2 className={styles.sectionTitle}>Get Started</h2>}
+          {!brief && <h2 className={styles.sectionTitle}>Upload Your Screenshots</h2>}
 
-          <div
-            {...getRootProps()}
-            className={`${styles.dropzone} ${isDragActive ? styles.dropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''}`}
-            role="button"
-            tabIndex={0}
-            aria-label={`Upload screenshots. ${files.length} of 6 selected.`}
-            aria-disabled={generating}
-          >
-            <input {...getInputProps()} aria-label="Choose screenshot files" />
-            <p className={styles.dropText}>
-              {isDragActive ? 'Drop screenshots here' : 'Drop Etsy dashboard screenshots'}
+          <GuidedUpload
+            files={files}
+            setFiles={setFiles}
+            onGenerate={handleGenerate}
+            generating={generating}
+            connected={connected}
+            isFirstBrief={isFirstBrief}
+          />
+
+          {/* Compression summary */}
+          {totalSavings > 0 && !generating && (
+            <p className={styles.compressionNote}>
+              Images compressed — saving {totalSavings}KB on upload
             </p>
-            <p className={styles.dropHint}>PNG, JPG up to 10MB each · Max 6 files</p>
-          </div>
-
-          {/* Preview grid */}
-          {files.length > 0 && (
-            <div className={styles.previewGrid}>
-              {files.map((f, i) => (
-                <div key={i} className={styles.previewCard}>
-                  <img src={f.preview} alt={`Preview of ${f.file.name}`} className={styles.thumb} />
-                  <div className={styles.previewInfo}>
-                    <span className={styles.fileName}>{f.file.name.length > 20 ? f.file.name.slice(0, 17) + '...' : f.file.name}</span>
-                    <select
-                      className={styles.labelSelect}
-                      value={f.label}
-                      onChange={e => updateLabel(i, e.target.value)}
-                      aria-label={`Label for ${f.file.name}`}
-                    >
-                      {LABEL_OPTIONS.map(l => <option key={l} value={l}>{l}</option>)}
-                    </select>
-                  </div>
-                  <button className={styles.removeBtn} onClick={() => removeFile(i)} aria-label={`Remove ${f.file.name}`}>&times;</button>
-                </div>
-              ))}
-            </div>
           )}
 
-          {/* Generate button / loading state */}
-          {generating ? (
-            <div className={styles.loadingState} aria-busy="true">
-              <div className={styles.progressBar} role="progressbar" aria-label="Generating brief"><div className={styles.progressFill} /></div>
-              <p className={styles.loadingMsg} role="status" aria-live="polite">{LOADING_MESSAGES[loadingMsg]}</p>
+          {/* Step-by-step progress */}
+          {generating && progress && (
+            <div className={styles.loadingState} aria-busy="true" role="status" aria-live="polite">
+              <div className={styles.stepIndicator}>
+                <StepItem label="Compressing images" done={progress.step !== 'compress'} active={progress.step === 'compress'} />
+                <StepItem
+                  label={progress.step === 'extract' && progress.current
+                    ? `Reading screenshot ${progress.current} of ${progress.total}${progress.cacheHits ? ` (${progress.cacheHits} cached)` : ''}`
+                    : 'Reading screenshots'}
+                  done={['merge', 'brief', 'done'].includes(progress.step)}
+                  active={progress.step === 'extract'}
+                />
+                <StepItem label="Merging data sources" done={['brief', 'done'].includes(progress.step)} active={progress.step === 'merge'} />
+                <StepItem label="Writing your brief" done={progress.step === 'done'} active={progress.step === 'brief'} />
+              </div>
             </div>
-          ) : (
-            <button
-              className={styles.generateBtn}
-              onClick={handleGenerate}
-              disabled={files.length === 0 && !connected}
-            >
-              {files.length > 0
-                ? `Generate Brief (${files.length} screenshot${files.length > 1 ? 's' : ''})`
-                : connected ? 'Generate Brief (API data only)' : 'Upload screenshots to generate'}
-            </button>
           )}
 
           {error && <p className={styles.error} role="alert">{error}</p>}
         </section>
+      )}
+
+      {/* Label corrections notice */}
+      {labelCorrections.length > 0 && (
+        <div className={styles.correctionsNotice} role="status">
+          <span className={styles.correctionsIcon}>!</span>
+          <div>
+            <strong>Heads up</strong> — Vela reclassified some of your screenshots:
+            <ul className={styles.correctionsList}>
+              {labelCorrections.map((c, i) => (
+                <li key={i}>
+                  Image {c.imageIndex}: labeled as <em>{c.givenLabel}</em>, actually <em>{c.actualContent}</em>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button className={styles.correctionsClose} onClick={() => setLabelCorrections([])} aria-label="Dismiss">&times;</button>
+        </div>
       )}
 
       {/* Today's brief */}
@@ -279,16 +251,27 @@ function Dashboard() {
         {brief ? (
           <>
             <BriefCard brief={brief} onDismiss={() => setBrief(null)} />
-            <Link to="/history" className={styles.historyLink}>View all briefs →</Link>
+            <Link to="/history" className={styles.historyLink}>View all briefs &rarr;</Link>
           </>
         ) : !generating && (
           <div className={styles.placeholder}>
             <p className={styles.placeholderText}>
-              Upload your Etsy dashboard screenshots above to generate your first AI brief.
+              Choose your upload context above, add your Etsy screenshots, and generate your first AI brief.
             </p>
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+function StepItem({ label, done, active }) {
+  return (
+    <div className={`${styles.step} ${done ? styles.stepDone : ''} ${active ? styles.stepActive : ''}`}>
+      <span className={styles.stepIcon}>
+        {done ? '\u2713' : active ? '\u21BB' : '\u25CB'}
+      </span>
+      <span className={styles.stepLabel}>{label}</span>
     </div>
   );
 }

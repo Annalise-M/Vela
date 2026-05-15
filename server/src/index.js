@@ -34,3 +34,13 @@ app.use('/api/settings', settingsRouter);
     console.log(`Vela server running on http://localhost:${PORT}`);
   });
 })();
+
+// Prevent silent crashes in dev
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+  process.exit(1);
+});

@@ -59,31 +59,54 @@ function parseKeyNumbers(text) {
 // Parse action items with priority tags
 function parseActions(text) {
   if (!text) return [];
-  const lines = text.split('\n').filter(l => l.trim().startsWith('-') || l.trim().startsWith('*') || /^\d+\./.test(l.trim()));
+  // Split on lines that start with bullets, numbers, or priority tags
+  const lines = text.split('\n').filter(l => {
+    const t = l.trim();
+    return t.startsWith('-') || t.startsWith('*') || /^\d+\./.test(t) || /^\[?(HIGH|MEDIUM|LOW)\]?/i.test(t);
+  });
   return lines.map(line => {
     const clean = stripBold(line).replace(/^[\s\-\d.]+/, '').trim();
     let priority = null;
     let actionText = clean;
 
+    // Match priority at start — with or without brackets, colon, dash
     const priorityMatch = clean.match(/^\[?(HIGH|MEDIUM|LOW)\]?\s*[:\-—]?\s*/i);
     if (priorityMatch) {
       priority = priorityMatch[1].toUpperCase();
       actionText = clean.slice(priorityMatch[0].length).trim();
     }
 
+    // Skip lines that look like explanatory paragraphs (no priority, very long)
+    // These are context lines between real action items
+    if (!priority && actionText.length > 120) return null;
+
     return { priority, text: actionText };
-  }).filter(a => a.text);
+  }).filter(a => a && a.text);
 }
 
 // Parse bullet items from a section body
 function parseBullets(text) {
   if (!text) return [];
-  // Collapse bold-headed paragraphs into single items
+
+  // Try splitting on numbered items (1. 2. 3.) or bullet markers
+  // First, split into paragraphs by double newline or numbered markers
+  const numberedPattern = /(?:^|\n)(\d+)\.\s+/;
+  const hasNumbered = numberedPattern.test(text);
+
+  if (hasNumbered) {
+    // Split on "1. ", "2. ", etc. and collect paragraphs
+    const parts = text.split(/(?:^|\n)\d+\.\s+/).filter(Boolean);
+    return parts.map(p => {
+      const clean = boldToHtml(p.trim()).replace(/\n/g, ' ');
+      return clean;
+    }).filter(Boolean);
+  }
+
+  // Fallback: bullet-based parsing
   const collapsed = text.replace(/\*\*(\d+\.\s*.+?)\*\*\n([^*\-\n])/g, '- $1 $2');
   return collapsed.split('\n')
     .filter(l => l.trim().startsWith('-') || l.trim().match(/^\*[^*]/))
     .map(l => {
-      // Convert bold to HTML first, then strip bullet markers
       let clean = boldToHtml(l).replace(/^[\s\-]+/, '').trim();
       return clean;
     })
@@ -100,6 +123,19 @@ function numberTint(value) {
 
 function BriefCard({ brief, onDismiss }) {
   const { headline, sections } = useMemo(() => parseBrief(brief.markdown), [brief.markdown]);
+  const [checkedActions, setCheckedActions] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`vela-actions-${brief.id || brief.date}`) || '[]');
+    } catch { return []; }
+  });
+
+  function toggleAction(index) {
+    setCheckedActions(prev => {
+      const next = prev.includes(index) ? prev.filter(i => i !== index) : [...prev, index];
+      localStorage.setItem(`vela-actions-${brief.id || brief.date}`, JSON.stringify(next));
+      return next;
+    });
+  }
 
   const keyNumbersSection = sections.find(s => s.title.includes('KEY NUMBERS'));
   const actionsSection = sections.find(s => s.title.includes('ACTION'));
@@ -147,36 +183,61 @@ function BriefCard({ brief, onDismiss }) {
         <div className={styles.actionsPanel}>
           <h3 className={styles.sectionHeader}>Today's Actions</h3>
           <ul className={styles.actionList}>
-            {actions.map((action, i) => (
-              <li key={i} className={styles.actionItem}>
-                {action.priority && (
-                  <span className={`${styles.priorityBadge} ${
-                    action.priority === 'HIGH' ? styles.priorityHigh :
-                    action.priority === 'MEDIUM' ? styles.priorityMedium :
-                    styles.priorityLow
-                  }`}>
-                    {action.priority}
-                  </span>
-                )}
-                <span className={styles.actionText}>{action.text}</span>
-                <span className={styles.actionCheck} />
-              </li>
-            ))}
+            {actions.map((action, i) => {
+              const done = checkedActions.includes(i);
+              return (
+                <li key={i} className={`${styles.actionItem} ${done ? styles.actionDone : ''}`}>
+                  {action.priority && (
+                    <span className={`${styles.priorityBadge} ${
+                      action.priority === 'HIGH' ? styles.priorityHigh :
+                      action.priority === 'MEDIUM' ? styles.priorityMedium :
+                      styles.priorityLow
+                    }`}>
+                      {action.priority}
+                    </span>
+                  )}
+                  <span className={styles.actionText}>{action.text}</span>
+                  <button
+                    className={`${styles.actionCheck} ${done ? styles.actionChecked : ''}`}
+                    onClick={() => toggleAction(i)}
+                    aria-label={done ? 'Mark as incomplete' : 'Mark as complete'}
+                  />
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
 
       {/* Key Numbers */}
-      {keyNumbers.length > 0 && (
-        <div className={styles.numbersGrid}>
-          {keyNumbers.map((n, i) => (
-            <div key={i} className={`${styles.numberCard} ${n.value ? styles[numberTint(n.value)] : ''}`}>
-              <span className={styles.numberValue}>{n.value || '—'}</span>
-              <span className={styles.numberLabel}>{n.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {keyNumbers.length > 0 && (() => {
+        const compact = keyNumbers.filter(n => (n.value || '').length <= 50);
+        const detailed = keyNumbers.filter(n => (n.value || '').length > 50);
+        return (
+          <>
+            {compact.length > 0 && (
+              <div className={styles.numbersGrid}>
+                {compact.map((n, i) => (
+                  <div key={i} className={`${styles.numberCard} ${n.value ? styles[numberTint(n.value)] : ''}`}>
+                    <span className={styles.numberValue}>{n.value || '—'}</span>
+                    <span className={styles.numberLabel}>{n.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {detailed.length > 0 && (
+              <div className={styles.detailedNumbers}>
+                {detailed.map((n, i) => (
+                  <div key={i} className={styles.detailedRow}>
+                    <span className={styles.detailedLabel}>{n.label}</span>
+                    <span className={styles.detailedValue}>{n.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* What's Working + What Needs Attention — side by side on wide screens */}
       {(working.length > 0 || attention.length > 0) && (

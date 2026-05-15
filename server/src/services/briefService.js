@@ -3,6 +3,8 @@ const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken } = require('../routes/auth');
 const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount } = require('../db/database');
+const { withRetry } = require('../utils/retry');
+const { validateBrief } = require('./briefValidator');
 
 const client = new Anthropic();
 
@@ -101,16 +103,25 @@ async function generateBrief({ screenshotAnalysis }) {
     memoryContext,
   });
 
-  const response = await client.messages.create({
+  const response = await withRetry(() => client.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 4096,
     messages: [{ role: 'user', content: prompt }],
-  });
+  }));
 
-  const markdown = response.content
+  let markdown = response.content
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('');
+
+  // Validate and fix constraint violations via a second Claude pass
+  try {
+    console.log('[brief] Running validator...');
+    markdown = await validateBrief(markdown);
+    console.log('[brief] Validator complete');
+  } catch (err) {
+    console.error('[brief] Validation error (non-fatal):', err.message);
+  }
 
   const headlineMatch = markdown.match(/###\s*1\.\s*HEADLINE\s*\n+(.+)/i);
   const headline = headlineMatch ? headlineMatch[1].trim() : 'Daily brief generated';
@@ -144,14 +155,14 @@ async function generateBrief({ screenshotAnalysis }) {
 }
 
 async function extractAndEmbedInsights(brief) {
-  const insightResponse = await client.messages.create({
+  const insightResponse = await withRetry(() => client.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 200,
     messages: [{
       role: 'user',
       content: `Extract 3-5 key insights from this Etsy shop brief as a single paragraph for semantic search. Focus on: metrics, actions taken, what worked, what didn't, shop stage. Be specific and include numbers.\n\nBrief:\n${brief.markdown}`,
     }],
-  });
+  }));
 
   const keyInsights = insightResponse.content
     .filter(block => block.type === 'text')

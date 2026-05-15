@@ -80,6 +80,14 @@ async function migrate() {
       verifier TEXT NOT NULL,
       expires_at TIMESTAMPTZ NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS screenshot_cache (
+      id TEXT PRIMARY KEY,
+      file_hash TEXT UNIQUE NOT NULL,
+      label TEXT,
+      extracted JSONB NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
   `);
 
   // Seed milestones if empty

@@ -2,14 +2,20 @@ const express = require('express');
 const multer = require('multer');
 const Anthropic = require('@anthropic-ai/sdk');
 const { generateBrief, getBriefHistory } = require('../services/briefService');
-const { analyzeScreenshot, analyzeMultipleScreenshots } = require('../services/visionService');
+const { analyzeScreenshot } = require('../services/visionService');
+const { hashFile, getCached, setCached } = require('../services/screenshotCache');
+const { mergeExtracted } = require('../services/mergeExtracted');
 const { getBriefs } = require('../db/database');
+const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
 const router = express.Router();
 
-const BRIEF_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
-const DAILY_BRIEF_LIMIT = 5;
+const BRIEF_TIMEOUT_MS = 4 * 60 * 1000; // 4 minutes (sequential extraction takes longer)
+const DAILY_BRIEF_LIMIT = parseInt(process.env.DAILY_BRIEF_LIMIT, 10) || 15;
+
+// In-memory job progress tracking
+const jobs = new Map();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -20,15 +26,15 @@ const upload = multer({
   },
 });
 
-router.post('/generate', upload.array('screenshots', 6), async (req, res) => {
+router.post('/generate', upload.array('screenshots', 20), async (req, res) => {
+  const jobId = `job_${Date.now()}`;
+
   try {
-    // Rate limit: max 5 briefs per day
+    // Rate limit
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const todaysBriefs = await getBriefs({});
-    const todayCount = todaysBriefs.filter(
-      b => new Date(b.date) >= todayStart
-    ).length;
+    const todayCount = todaysBriefs.filter(b => new Date(b.date) >= todayStart).length;
     if (todayCount >= DAILY_BRIEF_LIMIT) {
       return res.status(429).json({
         error: `Daily limit reached (${DAILY_BRIEF_LIMIT} briefs per day). Try again tomorrow.`,
@@ -47,33 +53,100 @@ router.post('/generate', upload.array('screenshots', 6), async (req, res) => {
         }
       }
 
-      if (req.files.length === 1) {
-        screenshotAnalysis = await analyzeScreenshot(
-          req.files[0].buffer,
-          req.files[0].mimetype,
-        );
-      } else {
-        screenshotAnalysis = await analyzeMultipleScreenshots(req.files, labels);
+      // Initialize job progress
+      const totalFiles = req.files.length;
+      jobs.set(jobId, {
+        step: 'extract',
+        current: 0,
+        total: totalFiles,
+        cacheHits: 0,
+        detail: 'Starting extraction...',
+      });
+
+      // Extract each file SEQUENTIALLY with cache
+      const extractions = [];
+      for (let i = 0; i < totalFiles; i++) {
+        const file = req.files[i];
+        const label = labels[i] || 'Other';
+        const fileHash = hashFile(file.buffer);
+
+        // Update progress
+        jobs.set(jobId, {
+          step: 'extract',
+          current: i + 1,
+          total: totalFiles,
+          cacheHits: extractions.filter(e => e.cached).length,
+          detail: `Extracting ${label} (${i + 1}/${totalFiles})...`,
+        });
+
+        // Check cache first
+        let extracted = await getCached(fileHash);
+        let cached = false;
+
+        if (extracted) {
+          console.log(`Cache HIT for ${file.originalname || label} (${fileHash.slice(0, 8)})`);
+          cached = true;
+        } else {
+          console.log(`Cache MISS — calling Vision for ${file.originalname || label} (${fileHash.slice(0, 8)})`);
+          extracted = await analyzeScreenshot(file.buffer, file.mimetype);
+          await setCached(fileHash, label, extracted);
+
+          // Breathing room between Vision calls
+          if (i < totalFiles - 1) {
+            await new Promise(r => setTimeout(r, 500));
+          }
+        }
+
+        extractions.push({ label, data: extracted, cached });
       }
+
+      const cacheHits = extractions.filter(e => e.cached).length;
+      console.log(`Extraction complete: ${cacheHits}/${totalFiles} cache hits, ${totalFiles - cacheHits} Vision calls`);
+
+      // Merge all extractions
+      jobs.set(jobId, { step: 'merge', detail: 'Merging data sources...' });
+      screenshotAnalysis = mergeExtracted(extractions);
+
     } else if (req.body.screenshotAnalysis) {
       screenshotAnalysis = typeof req.body.screenshotAnalysis === 'string'
         ? JSON.parse(req.body.screenshotAnalysis)
         : req.body.screenshotAnalysis;
     }
 
-    // Timeout: 2 minutes max for brief generation
+    // Generate brief
+    jobs.set(jobId, { step: 'brief', detail: 'Writing your brief...' });
     const briefPromise = generateBrief({ screenshotAnalysis });
     const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Brief generation timed out after 2 minutes')), BRIEF_TIMEOUT_MS)
+      setTimeout(() => reject(new Error('Brief generation timed out')), BRIEF_TIMEOUT_MS)
     );
 
     const brief = await Promise.race([briefPromise, timeoutPromise]);
+
+    // Pass through label corrections
+    if (screenshotAnalysis?.labelCorrections?.length > 0) {
+      brief.labelCorrections = screenshotAnalysis.labelCorrections;
+    }
+
+    jobs.set(jobId, { step: 'done', detail: 'Complete' });
     res.json(brief);
   } catch (err) {
     console.error('Brief generation error:', err);
+    jobs.set(jobId, { step: 'error', detail: err.message });
     const status = err.message.includes('timed out') ? 504 : 500;
     res.status(status).json({ error: 'Failed to generate brief', details: err.message });
+  } finally {
+    // Clean up job after 60s
+    setTimeout(() => jobs.delete(jobId), 60000);
   }
+});
+
+// Progress polling endpoint
+router.get('/progress/:jobId', (req, res) => {
+  const progress = jobs.get(req.params.jobId);
+  if (!progress) {
+    return res.json({ step: 'unknown', detail: 'Generating...' });
+  }
+  res.json(progress);
 });
 
 router.get('/history', async (req, res) => {
@@ -86,7 +159,7 @@ router.get('/history', async (req, res) => {
   }
 });
 
-router.post('/ask', express.json(), async (req, res) => {
+router.post('/ask', async (req, res) => {
   try {
     const { briefMarkdown, question, history } = req.body;
     if (!briefMarkdown || !question) {
@@ -101,7 +174,7 @@ router.post('/ask', express.json(), async (req, res) => {
     }
     messages.push({ role: 'user', content: question });
 
-    const response = await ai.messages.create({
+    const response = await withRetry(() => ai.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 1024,
       system: `You are Vela, an AI shop intelligence agent for Etsy sellers. The user is asking about their daily brief. Be concise, actionable, and encouraging. Reference specific data from the brief when relevant.
@@ -109,7 +182,7 @@ router.post('/ask', express.json(), async (req, res) => {
 Here is the brief they're asking about:
 ${briefMarkdown}`,
       messages,
-    });
+    }));
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
     res.json({ answer });
