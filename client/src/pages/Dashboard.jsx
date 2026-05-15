@@ -106,6 +106,10 @@ function Dashboard() {
       if (settings?.stage) data.stage = settings.stage;
       setLabelCorrections(data.labelCorrections || []);
       setProgress({ step: 'done', detail: 'Brief ready!' });
+      // Clear old action checkbox state before setting new brief
+      if (brief) {
+        localStorage.removeItem(`vela-actions-${brief.id || brief.date}`);
+      }
       setBrief(data);
 
       files.forEach(f => URL.revokeObjectURL(f.preview));
