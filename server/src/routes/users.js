@@ -35,7 +35,10 @@ router.post('/register', async (req, res) => {
     const user = rows[0];
     req.session.userId = user.id;
 
-    // Seed default data for new user
+    // Claim any orphaned data (pre-auth) for the first user
+    await claimOrphanedData(user.id);
+
+    // Seed default data for new user (only creates if not already claimed)
     await seedUserData(user.id);
 
     res.status(201).json({ user: { id: user.id, email: user.email, name: user.name } });
@@ -143,6 +146,24 @@ async function seedUserData(userId) {
      VALUES ($1, 0, 0, 0, '0%', 0, 0, NOW()) ON CONFLICT DO NOTHING`,
     [userId]
   );
+}
+
+// Claim all orphaned (pre-auth) data for this user
+async function claimOrphanedData(userId) {
+  const tables = [
+    'briefs',
+    'experiments',
+    'milestones',
+    'settings',
+    'shop_pulse',
+    'listing_pulse',
+    'listing_pulse_history',
+    'tokens',
+  ];
+  for (const table of tables) {
+    await query(`UPDATE ${table} SET user_id = $1 WHERE user_id IS NULL`, [userId]);
+  }
+  console.log(`Claimed orphaned data for user ${userId}`);
 }
 
 module.exports = router;
