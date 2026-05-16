@@ -165,14 +165,24 @@ router.delete('/experiment/:id', async (req, res) => {
 router.get('/history', async (req, res) => {
   try {
     const briefs = await getBriefs(req.session.userId);
-    const series = briefs
+    const points = briefs
       .map(b => {
         const nums = parseKeyNumbers(b.markdown || '');
         if (!nums) return null;
-        return { date: b.date, ...nums };
+        // Normalize to date-only string for grouping
+        const dateKey = new Date(b.date).toISOString().split('T')[0];
+        return { date: dateKey, ...nums };
       })
-      .filter(Boolean)
-      .reverse(); // oldest first for charts
+      .filter(Boolean);
+
+    // Deduplicate: keep the last (most recent) brief per day
+    const byDay = new Map();
+    for (const p of points) {
+      byDay.set(p.date, p);
+    }
+
+    const series = Array.from(byDay.values())
+      .sort((a, b) => a.date.localeCompare(b.date)); // oldest first
     res.json(series);
   } catch (err) {
     console.error('Tracking history error:', err);
@@ -192,9 +202,9 @@ function parseKeyNumbers(markdown) {
     const label = match[1].trim().toLowerCase();
     const rawVal = match[2].trim();
     const num = parseFloat(rawVal.replace(/[,%]/g, ''));
-    if (label.includes('visit')) result.visits = isNaN(num) ? 0 : num;
-    else if (label.includes('favorite')) result.favorites = isNaN(num) ? 0 : num;
-    else if (label.includes('sale') || label.includes('order')) result.sales = isNaN(num) ? 0 : num;
+    if (label.includes('visit') && !label.includes('days')) result.visits = isNaN(num) ? 0 : num;
+    else if (label.includes('favorite') || label.includes('warm lead')) result.favorites = isNaN(num) ? 0 : num;
+    else if ((label.includes('sale') || label.includes('order')) && !label.includes('days')) result.sales = isNaN(num) ? 0 : num;
     else if (label.includes('revenue')) result.revenue = isNaN(num) ? 0 : num;
   }
   return Object.keys(result).length > 0 ? result : null;
