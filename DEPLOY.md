@@ -29,7 +29,10 @@ ETSY_SHOP_ID=<your shop id>
 CLIENT_URL=https://<your-netlify-site>.netlify.app
 SERVER_URL=https://<your-railway-service>.up.railway.app
 NODE_ENV=production
+SESSION_SECRET=<random 32+ char string>
 ```
+
+Generate a session secret with: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
 
 ### 4. Deploy settings
 - **Build command**: `npm install`
@@ -84,11 +87,13 @@ Ensure `CLIENT_URL` on Railway matches your Netlify domain exactly (including `h
    ```
 
 ### Verify end-to-end
-1. Visit your Netlify URL
-2. Navigate to Settings — should load without errors
-3. Navigate to Tracking — should show shop pulse data
-4. Try connecting Etsy (Connect page)
-5. Generate a brief from the Dashboard
+1. Visit your Netlify URL — should redirect to /login
+2. Register an account — first user claims any existing data
+3. Navigate to Settings — should load without errors
+4. Navigate to Tracking — should show shop pulse data
+5. Try connecting Etsy (Connect page)
+6. Generate a brief from the Dashboard
+7. Log out and register a second test account — should see empty data (isolated)
 
 ### Troubleshooting
 - **CORS errors**: Double-check `CLIENT_URL` env var on Railway matches your Netlify domain
