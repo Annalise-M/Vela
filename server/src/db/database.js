@@ -1,37 +1,41 @@
 const crypto = require('crypto');
 const { query } = require('./postgres');
 
-// --- Query helpers ---
-async function getShopPulse() {
-  const { rows } = await query('SELECT * FROM shop_pulse WHERE id = 1');
-  return rows[0];
+// --- Shop Pulse ---
+async function getShopPulse(userId) {
+  const { rows } = await query('SELECT * FROM shop_pulse WHERE user_id = $1', [userId]);
+  return rows[0] || null;
 }
 
-async function updateShopPulse(data) {
-  await query(`UPDATE shop_pulse SET
-    visits_30d = COALESCE($1, visits_30d),
-    ad_impressions = COALESCE($2, ad_impressions),
-    ad_clicks = COALESCE($3, ad_clicks),
-    blended_ctr = COALESCE($4, blended_ctr),
-    warm_leads = COALESCE($5, warm_leads),
-    sales = COALESCE($6, sales),
-    last_brief_date = COALESCE($7, last_brief_date),
-    updated_at = NOW()
-    WHERE id = 1`,
-    [data.visits_30d ?? null, data.ad_impressions ?? null, data.ad_clicks ?? null,
+async function updateShopPulse(userId, data) {
+  // Upsert: create if missing, update if exists
+  await query(`INSERT INTO shop_pulse (user_id, visits_30d, ad_impressions, ad_clicks, blended_ctr, warm_leads, sales, last_brief_date, updated_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+    ON CONFLICT (user_id) DO UPDATE SET
+      visits_30d = COALESCE($2, shop_pulse.visits_30d),
+      ad_impressions = COALESCE($3, shop_pulse.ad_impressions),
+      ad_clicks = COALESCE($4, shop_pulse.ad_clicks),
+      blended_ctr = COALESCE($5, shop_pulse.blended_ctr),
+      warm_leads = COALESCE($6, shop_pulse.warm_leads),
+      sales = COALESCE($7, shop_pulse.sales),
+      last_brief_date = COALESCE($8, shop_pulse.last_brief_date),
+      updated_at = NOW()`,
+    [userId,
+     data.visits_30d ?? null, data.ad_impressions ?? null, data.ad_clicks ?? null,
      data.blended_ctr ?? null, data.warm_leads ?? null, data.sales ?? null,
      data.last_brief_date ?? null]
   );
 }
 
-async function getListingPulse() {
-  const { rows } = await query('SELECT * FROM listing_pulse ORDER BY ctr DESC');
+// --- Listing Pulse ---
+async function getListingPulse(userId) {
+  const { rows } = await query('SELECT * FROM listing_pulse WHERE user_id = $1 ORDER BY ctr DESC', [userId]);
   return rows;
 }
 
-async function upsertListingPulse(name, ctr, signal) {
-  await query(`INSERT INTO listing_pulse (name, ctr, signal, trend) VALUES ($1, $2, $3, 'stable')
-    ON CONFLICT(name) DO UPDATE SET
+async function upsertListingPulse(userId, name, ctr, signal) {
+  await query(`INSERT INTO listing_pulse (name, ctr, signal, trend, user_id) VALUES ($1, $2, $3, 'stable', $4)
+    ON CONFLICT(name, user_id) DO UPDATE SET
       trend = CASE
         WHEN listing_pulse.ctr < EXCLUDED.ctr THEN 'up'
         WHEN listing_pulse.ctr > EXCLUDED.ctr THEN 'down'
@@ -39,107 +43,115 @@ async function upsertListingPulse(name, ctr, signal) {
       END,
       ctr = EXCLUDED.ctr,
       signal = EXCLUDED.signal`,
-    [name, ctr, signal]
+    [name, ctr, signal, userId]
   );
   await query(
-    'INSERT INTO listing_pulse_history (listing_name, ctr) VALUES ($1, $2)',
-    [name, ctr]
+    'INSERT INTO listing_pulse_history (listing_name, ctr, user_id) VALUES ($1, $2, $3)',
+    [name, ctr, userId]
   );
 }
 
-async function getExperiments() {
-  const { rows } = await query('SELECT * FROM experiments ORDER BY date DESC');
+// --- Experiments ---
+async function getExperiments(userId) {
+  const { rows } = await query('SELECT * FROM experiments WHERE user_id = $1 ORDER BY date DESC', [userId]);
   return rows;
 }
 
-async function addExperiment({ type, listing, description, date }) {
+async function addExperiment(userId, { type, listing, description, date }) {
   const id = `exp_${crypto.randomBytes(6).toString('hex')}`;
   await query(
-    'INSERT INTO experiments (id, date, type, listing, description, created_at) VALUES ($1, $2, $3, $4, $5, NOW())',
-    [id, date || new Date().toISOString().split('T')[0], type, listing, description]
+    'INSERT INTO experiments (id, date, type, listing, description, user_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW())',
+    [id, date || new Date().toISOString().split('T')[0], type, listing, description, userId]
   );
   const { rows } = await query('SELECT * FROM experiments WHERE id = $1', [id]);
   return rows[0];
 }
 
-async function updateExperiment(id, { result, confirmed, ctrBefore, ctrAfter }) {
+async function updateExperiment(userId, id, { result, confirmed, ctrBefore, ctrAfter }) {
   await query(
-    'UPDATE experiments SET result = $1, confirmed = $2, ctr_before = $3, ctr_after = $4 WHERE id = $5',
-    [result, !!confirmed, ctrBefore ?? null, ctrAfter ?? null, id]
+    'UPDATE experiments SET result = $1, confirmed = $2, ctr_before = $3, ctr_after = $4 WHERE id = $5 AND user_id = $6',
+    [result, !!confirmed, ctrBefore ?? null, ctrAfter ?? null, id, userId]
   );
-  const { rows } = await query('SELECT * FROM experiments WHERE id = $1', [id]);
+  const { rows } = await query('SELECT * FROM experiments WHERE id = $1 AND user_id = $2', [id, userId]);
   return rows[0] || null;
 }
 
-async function deleteExperiment(id) {
-  const { rows } = await query('SELECT * FROM experiments WHERE id = $1', [id]);
+async function deleteExperiment(userId, id) {
+  const { rows } = await query('SELECT * FROM experiments WHERE id = $1 AND user_id = $2', [id, userId]);
   if (!rows[0]) return null;
-  await query('DELETE FROM experiments WHERE id = $1', [id]);
+  await query('DELETE FROM experiments WHERE id = $1 AND user_id = $2', [id, userId]);
   return rows[0];
 }
 
-async function getMilestones() {
-  const { rows } = await query('SELECT * FROM milestones ORDER BY sort_order ASC');
+// --- Milestones ---
+async function getMilestones(userId) {
+  const { rows } = await query('SELECT * FROM milestones WHERE user_id = $1 ORDER BY sort_order ASC', [userId]);
   return rows;
 }
 
-async function achieveMilestone(id) {
+async function achieveMilestone(userId, id) {
   await query(
-    'UPDATE milestones SET achieved = TRUE, achieved_at = NOW() WHERE id = $1 AND achieved = FALSE',
-    [id]
+    'UPDATE milestones SET achieved = TRUE, achieved_at = NOW() WHERE id = $1 AND user_id = $2 AND achieved = FALSE',
+    [id, userId]
   );
 }
 
-// --- Token helpers ---
-async function getToken(shopId) {
-  const { rows } = await query('SELECT * FROM tokens WHERE shop_id = $1', [shopId]);
+// --- Tokens ---
+async function getToken(userId, shopId) {
+  const { rows } = await query('SELECT * FROM tokens WHERE user_id = $1 AND shop_id = $2', [userId, shopId]);
   return rows[0] || null;
 }
 
-async function saveToken(shopId, { accessToken, refreshToken, expiresAt }) {
-  await query(`INSERT INTO tokens (shop_id, access_token, refresh_token, expires_at, updated_at)
-    VALUES ($1, $2, $3, $4, NOW())
-    ON CONFLICT(shop_id) DO UPDATE SET
+async function getTokenByUserId(userId) {
+  const { rows } = await query('SELECT * FROM tokens WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1', [userId]);
+  return rows[0] || null;
+}
+
+async function saveToken(userId, shopId, { accessToken, refreshToken, expiresAt }) {
+  await query(`INSERT INTO tokens (shop_id, user_id, access_token, refresh_token, expires_at, updated_at)
+    VALUES ($1, $2, $3, $4, $5, NOW())
+    ON CONFLICT(shop_id, user_id) DO UPDATE SET
       access_token = EXCLUDED.access_token,
       refresh_token = EXCLUDED.refresh_token,
       expires_at = EXCLUDED.expires_at,
       updated_at = NOW()`,
-    [shopId, accessToken, refreshToken, expiresAt]
+    [shopId, userId, accessToken, refreshToken, expiresAt]
   );
 }
 
-// --- Settings helpers ---
-async function getSettings() {
-  const { rows } = await query('SELECT key, value FROM settings');
+// --- Settings ---
+async function getSettings(userId) {
+  const { rows } = await query('SELECT key, value FROM settings WHERE user_id = $1', [userId]);
   const obj = {};
   for (const row of rows) obj[row.key] = row.value;
   return obj;
 }
 
-async function saveSetting(key, value) {
-  await query(`INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW())
-    ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-    [key, value]
+async function saveSetting(userId, key, value) {
+  await query(`INSERT INTO settings (key, value, user_id, updated_at) VALUES ($1, $2, $3, NOW())
+    ON CONFLICT(key, user_id) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [key, value, userId]
   );
 }
 
-// --- Brief helpers ---
-async function saveBrief({ id, date, headline, markdown, dataSources, keyInsights, embedding }) {
-  await query(`INSERT INTO briefs (id, date, headline, markdown, data_sources, key_insights, embedding, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+// --- Briefs ---
+async function saveBrief(userId, { id, date, headline, markdown, dataSources, keyInsights, embedding }) {
+  await query(`INSERT INTO briefs (id, date, headline, markdown, data_sources, key_insights, embedding, user_id, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
     ON CONFLICT(id) DO UPDATE SET
       key_insights = EXCLUDED.key_insights,
       embedding = EXCLUDED.embedding`,
-    [id, date, headline, markdown, JSON.stringify(dataSources || {}), keyInsights || null, embedding ? JSON.stringify(JSON.parse(embedding)) : null]
+    [id, date, headline, markdown, JSON.stringify(dataSources || {}), keyInsights || null,
+     embedding ? JSON.stringify(JSON.parse(embedding)) : null, userId]
   );
 }
 
-async function getBriefs({ limit, excludeToday } = {}) {
-  let sql = 'SELECT * FROM briefs';
-  const params = [];
-  let paramIdx = 1;
+async function getBriefs(userId, { limit, excludeToday } = {}) {
+  let sql = 'SELECT * FROM briefs WHERE user_id = $1';
+  const params = [userId];
+  let paramIdx = 2;
   if (excludeToday) {
-    sql += ` WHERE date < $${paramIdx++}`;
+    sql += ` AND date < $${paramIdx++}`;
     params.push(new Date().toISOString().split('T')[0] + 'T00:00:00.000Z');
   }
   sql += ' ORDER BY date DESC';
@@ -151,22 +163,25 @@ async function getBriefs({ limit, excludeToday } = {}) {
   return rows;
 }
 
-async function getAllBriefEmbeddings() {
-  const { rows } = await query('SELECT id, date, key_insights, embedding FROM briefs WHERE embedding IS NOT NULL ORDER BY date DESC');
+async function getAllBriefEmbeddings(userId) {
+  const { rows } = await query(
+    'SELECT id, date, key_insights, embedding FROM briefs WHERE user_id = $1 AND embedding IS NOT NULL ORDER BY date DESC',
+    [userId]
+  );
   return rows;
 }
 
-async function getBriefCount() {
-  const { rows } = await query('SELECT COUNT(*) AS count FROM briefs');
+async function getBriefCount(userId) {
+  const { rows } = await query('SELECT COUNT(*) AS count FROM briefs WHERE user_id = $1', [userId]);
   return parseInt(rows[0].count);
 }
 
-// --- OAuth state helpers ---
-async function saveOAuthState(state, verifier, expiresAt) {
+// --- OAuth state ---
+async function saveOAuthState(state, verifier, expiresAt, userId) {
   await query('DELETE FROM oauth_state WHERE expires_at < NOW()');
   await query(
-    'INSERT INTO oauth_state (state, verifier, expires_at) VALUES ($1, $2, $3)',
-    [state, verifier, expiresAt]
+    'INSERT INTO oauth_state (state, verifier, expires_at, user_id) VALUES ($1, $2, $3, $4)',
+    [state, verifier, expiresAt, userId]
   );
 }
 
@@ -176,34 +191,32 @@ async function getOAuthState(state) {
   return rows[0] || null;
 }
 
-async function getListingPulseHistory() {
-  const { rows } = await query(
-    `SELECT listing_name, ctr, recorded_at
-     FROM listing_pulse_history
-     ORDER BY recorded_at ASC`
-  );
-  return rows;
-}
-
-async function getListingExperiments(listingName) {
-  const { rows } = await query(
-    `SELECT * FROM experiments
-     WHERE listing ILIKE $1
-     ORDER BY date DESC`,
-    [`%${listingName}%`]
-  );
-  return rows;
-}
-
 async function deleteOAuthState(state) {
   await query('DELETE FROM oauth_state WHERE state = $1', [state]);
+}
+
+// --- Listing history & experiments ---
+async function getListingPulseHistory(userId) {
+  const { rows } = await query(
+    'SELECT listing_name, ctr, recorded_at FROM listing_pulse_history WHERE user_id = $1 ORDER BY recorded_at ASC',
+    [userId]
+  );
+  return rows;
+}
+
+async function getListingExperiments(userId, listingName) {
+  const { rows } = await query(
+    'SELECT * FROM experiments WHERE user_id = $1 AND listing ILIKE $2 ORDER BY date DESC',
+    [userId, `%${listingName}%`]
+  );
+  return rows;
 }
 
 module.exports = {
   getShopPulse, updateShopPulse, getListingPulse, upsertListingPulse,
   getListingPulseHistory, getListingExperiments,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
-  getToken, saveToken, getSettings, saveSetting,
+  getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
   saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount,
   saveOAuthState, getOAuthState, deleteOAuthState,
 };

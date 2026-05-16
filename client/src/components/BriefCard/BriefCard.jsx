@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { API } from '../../api';
+import { API, apiFetch } from '../../api';
 import styles from './BriefCard.module.css';
 
 // Strip markdown bold markers from text
@@ -357,7 +357,7 @@ function BriefChat({ markdown }) {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API}/brief/ask`, {
+      const res = await apiFetch(`${API}/brief/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

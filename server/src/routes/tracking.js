@@ -11,13 +11,14 @@ const ai = new Anthropic();
 
 router.get('/overview', async (req, res) => {
   try {
+    const userId = req.session.userId;
     const [pulse, listings, experiments, milestones, settings, listingHistory] = await Promise.all([
-      getShopPulse(),
-      getListingPulse(),
-      getExperiments(),
-      getMilestones(),
-      getSettings(),
-      getListingPulseHistory(),
+      getShopPulse(userId),
+      getListingPulse(userId),
+      getExperiments(userId),
+      getMilestones(userId),
+      getSettings(userId),
+      getListingPulseHistory(userId),
     ]);
 
     // Group history by listing name for sparklines
@@ -86,17 +87,18 @@ router.get('/overview', async (req, res) => {
 
 router.get('/listing/:name', async (req, res) => {
   try {
+    const userId = req.session.userId;
     const name = decodeURIComponent(req.params.name);
     const [history, experiments] = await Promise.all([
-      getListingPulseHistory(),
-      getListingExperiments(name),
+      getListingPulseHistory(userId),
+      getListingExperiments(userId, name),
     ]);
     const listingHistory = history
       .filter(h => h.listing_name === name)
       .map(h => ({ ctr: parseFloat(h.ctr) || 0, date: h.recorded_at }));
 
     // Find mentions in briefs
-    const briefs = await getBriefs();
+    const briefs = await getBriefs(userId);
     const mentions = briefs
       .filter(b => b.markdown && b.markdown.toLowerCase().includes(name.toLowerCase()))
       .slice(0, 10)
@@ -125,7 +127,7 @@ router.post('/experiment', async (req, res) => {
     if (!type || !listing || !description) {
       return res.status(400).json({ error: 'type, listing, and description are required' });
     }
-    const experiment = await addExperiment({ type, listing, description, date });
+    const experiment = await addExperiment(req.session.userId, { type, listing, description, date });
     res.status(201).json(experiment);
   } catch (err) {
     console.error('Add experiment error:', err);
@@ -136,7 +138,7 @@ router.post('/experiment', async (req, res) => {
 router.patch('/experiment/:id', async (req, res) => {
   try {
     const { result, confirmed, ctrBefore, ctrAfter } = req.body;
-    const experiment = await updateExperiment(req.params.id, { result, confirmed, ctrBefore, ctrAfter });
+    const experiment = await updateExperiment(req.session.userId, req.params.id, { result, confirmed, ctrBefore, ctrAfter });
     if (!experiment) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
@@ -149,7 +151,7 @@ router.patch('/experiment/:id', async (req, res) => {
 
 router.delete('/experiment/:id', async (req, res) => {
   try {
-    const experiment = await deleteExperiment(req.params.id);
+    const experiment = await deleteExperiment(req.session.userId, req.params.id);
     if (!experiment) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
@@ -162,7 +164,7 @@ router.delete('/experiment/:id', async (req, res) => {
 
 router.get('/history', async (req, res) => {
   try {
-    const briefs = await getBriefs();
+    const briefs = await getBriefs(req.session.userId);
     const series = briefs
       .map(b => {
         const nums = parseKeyNumbers(b.markdown || '');
@@ -200,9 +202,10 @@ function parseKeyNumbers(markdown) {
 
 router.get('/memory', async (req, res) => {
   try {
+    const userId = req.session.userId;
     const [briefs, total] = await Promise.all([
-      getBriefs({ limit: 5 }),
-      getBriefCount(),
+      getBriefs(userId, { limit: 5 }),
+      getBriefCount(userId),
     ]);
     res.json({
       totalBriefs: total,
@@ -222,12 +225,13 @@ router.get('/memory', async (req, res) => {
 
 router.post('/seo-suggest', express.json(), async (req, res) => {
   try {
+    const userId = req.session.userId;
     const { listingName } = req.body;
     if (!listingName) return res.status(400).json({ error: 'listingName is required' });
 
-    const settings = await getSettings();
+    const settings = await getSettings(userId);
     const niche = settings.niche || 'general';
-    const experiments = await getListingExperiments(listingName);
+    const experiments = await getListingExperiments(userId, listingName);
 
     const experimentContext = experiments.length > 0
       ? `\nPast experiments on this listing:\n${experiments.map(e => `- ${e.type}: ${e.description}${e.result ? ' → ' + e.result : ''}`).join('\n')}`
@@ -264,10 +268,11 @@ Format each section clearly with headers.`,
 
 router.post('/competitor-analyze', express.json(), async (req, res) => {
   try {
+    const userId = req.session.userId;
     const { competitorUrl, myListings } = req.body;
     if (!competitorUrl) return res.status(400).json({ error: 'competitorUrl is required' });
 
-    const settings = await getSettings();
+    const settings = await getSettings(userId);
     const niche = settings.niche || 'general';
 
     const listingContext = myListings && myListings.length > 0

@@ -1,25 +1,25 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
-const { getValidToken } = require('../routes/auth');
+const { getValidToken, getUserShopId } = require('../routes/auth');
 const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
 
 const client = new Anthropic();
 
-async function generateBrief({ screenshotAnalysis }) {
+async function generateBrief({ userId, screenshotAnalysis }) {
   let shopData = null;
   let listings = null;
   let receipts = null;
 
-  const shopId = process.env.ETSY_SHOP_ID;
-  const hasToken = shopId && await getValidToken(shopId);
+  const shopId = await getUserShopId(userId);
+  const hasToken = shopId && await getValidToken(userId);
   if (hasToken) {
     const results = await Promise.allSettled([
-      getShop(shopId),
-      getActiveListings(shopId),
-      getReceipts(shopId),
+      getShop(userId, shopId),
+      getActiveListings(userId, shopId),
+      getReceipts(userId, shopId),
     ]);
 
     if (results[0].status === 'fulfilled') {
@@ -58,12 +58,12 @@ async function generateBrief({ screenshotAnalysis }) {
     }
   }
 
-  const settings = await getSettings();
-  const recentBriefs = await getBriefs({ limit: 3 });
+  const settings = await getSettings(userId);
+  const recentBriefs = await getBriefs(userId, { limit: 3 });
 
   // Build memory context from previous brief insights
   let memoryContext = '';
-  const existingBriefs = await getBriefs({ limit: 1 });
+  const existingBriefs = await getBriefs(userId, { limit: 1 });
   if (existingBriefs.length > 0 && existingBriefs[0].key_insights) {
     try {
       const { findSimilarBriefs } = require('./embeddings');
@@ -72,7 +72,7 @@ async function generateBrief({ screenshotAnalysis }) {
         .map(b => b.key_insights)
         .join(' ');
       if (recentInsights) {
-        const similar = await findSimilarBriefs(recentInsights, 3);
+        const similar = await findSimilarBriefs(userId, recentInsights, 3);
         if (similar.length > 0) {
           const memoryEntries = similar.map(b => {
             const dateStr = new Date(b.date).toLocaleDateString();
@@ -128,7 +128,7 @@ async function generateBrief({ screenshotAnalysis }) {
     ? headlineMatch[1].replace(/\*\*/g, '').replace(/^[#>\s]+/, '').trim()
     : 'Daily brief generated';
 
-  const briefCount = await getBriefCount();
+  const briefCount = await getBriefCount(userId);
   const brief = {
     id: `brief_${Date.now()}`,
     date: new Date().toISOString(),
@@ -141,22 +141,22 @@ async function generateBrief({ screenshotAnalysis }) {
     },
   };
 
-  await saveBrief(brief);
+  await saveBrief(userId, brief);
 
   // Extract key insights and generate embedding (async, non-blocking)
-  extractAndEmbedInsights(brief).catch(err =>
+  extractAndEmbedInsights(userId, brief).catch(err =>
     console.error('Embedding error (non-fatal):', err.message)
   );
 
   // Update tracking data after brief generation
-  updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief }).catch(err =>
+  updateTrackingFromBrief({ userId, screenshotAnalysis, shopData, receipts, brief }).catch(err =>
     console.error('Tracking update error (non-fatal):', err.message)
   );
 
   return brief;
 }
 
-async function extractAndEmbedInsights(brief) {
+async function extractAndEmbedInsights(userId, brief) {
   const insightResponse = await withRetry(() => client.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 200,
@@ -174,14 +174,14 @@ async function extractAndEmbedInsights(brief) {
   const { generateEmbedding } = require('./embeddings');
   const embedding = await generateEmbedding(keyInsights);
 
-  await saveBrief({
+  await saveBrief(userId, {
     ...brief,
     keyInsights,
     embedding: JSON.stringify(embedding),
   });
 }
 
-async function updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts, brief }) {
+async function updateTrackingFromBrief({ userId, screenshotAnalysis, shopData, receipts, brief }) {
   const pulseUpdate = { last_brief_date: brief.date };
 
   if (screenshotAnalysis) {
@@ -209,28 +209,28 @@ async function updateTrackingFromBrief({ screenshotAnalysis, shopData, receipts,
     if (shopData.totalSales != null) pulseUpdate.sales = shopData.totalSales;
   }
 
-  await updateShopPulse(pulseUpdate);
+  await updateShopPulse(userId, pulseUpdate);
 
-  const ctrPattern = /['"]?([^'"]+?)['"]?\s*[-—]\s*([\d.]+)%\s*CTR/gi;
+  const ctrPattern = /['"']?([^'"]+?)['"']?\s*[-—]\s*([\d.]+)%\s*CTR/gi;
   let match;
   while ((match = ctrPattern.exec(brief.markdown)) !== null) {
     const name = match[1].trim();
     const ctr = parseFloat(match[2]);
     if (!isNaN(ctr) && name.length > 3) {
       const signal = ctr >= 1.5 ? 'strong' : ctr >= 0.5 ? 'watch' : 'pause';
-      await upsertListingPulse(name, ctr, signal);
+      await upsertListingPulse(userId, name, ctr, signal);
     }
   }
 
   const sales = pulseUpdate.sales || 0;
-  if (sales >= 1) await achieveMilestone('first_sale');
-  if (sales >= 10) await achieveMilestone('ten_sales');
-  if (sales >= 50) await achieveMilestone('fifty_sales');
-  if (shopData?.reviewCount > 0) await achieveMilestone('first_review');
+  if (sales >= 1) await achieveMilestone(userId, 'first_sale');
+  if (sales >= 10) await achieveMilestone(userId, 'ten_sales');
+  if (sales >= 50) await achieveMilestone(userId, 'fifty_sales');
+  if (shopData?.reviewCount > 0) await achieveMilestone(userId, 'first_review');
 }
 
-async function getBriefHistory() {
-  const briefs = await getBriefs();
+async function getBriefHistory(userId) {
+  const briefs = await getBriefs(userId);
   return briefs.map(b => ({
     ...b,
     dataSources: b.data_sources || {},

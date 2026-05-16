@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { API } from '../api';
+import { API, apiFetch } from '../api';
 import TrendChart from '../components/TrendChart/TrendChart';
 import Sparkline from '../components/Sparkline/Sparkline';
 import styles from './Tracking.module.css';
@@ -37,18 +37,18 @@ function Tracking() {
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(() => {
-    fetch(`${API}/tracking/overview`)
+    apiFetch(`${API}/tracking/overview`)
       .then(res => {
         if (!res.ok) throw new Error('Failed to load tracking data');
         return res.json();
       })
       .then(setData)
       .catch(err => setError(err.message));
-    fetch(`${API}/tracking/memory`)
+    apiFetch(`${API}/tracking/memory`)
       .then(res => res.ok ? res.json() : null)
       .then(setMemory)
       .catch(() => {});
-    fetch(`${API}/tracking/history`)
+    apiFetch(`${API}/tracking/history`)
       .then(res => res.ok ? res.json() : [])
       .then(setTrendData)
       .catch(() => setTrendData([]));
@@ -63,7 +63,7 @@ function Tracking() {
   function handleSelectListing(name) {
     setSelectedListing(name);
     setListingDetail(null);
-    fetch(`${API}/tracking/listing/${encodeURIComponent(name)}`)
+    apiFetch(`${API}/tracking/listing/${encodeURIComponent(name)}`)
       .then(res => res.ok ? res.json() : null)
       .then(setListingDetail)
       .catch(() => setListingDetail(null));
@@ -292,7 +292,7 @@ function ExperimentLog({ experiments, onRefresh }) {
     if (!form.listing.trim() || !form.description.trim()) return;
     setSubmitting(true);
     try {
-      const res = await fetch(`${API}/tracking/experiment`, {
+      const res = await apiFetch(`${API}/tracking/experiment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
@@ -317,7 +317,7 @@ function ExperimentLog({ experiments, onRefresh }) {
         ctrBefore: resultForm.ctrBefore ? parseFloat(resultForm.ctrBefore) : null,
         ctrAfter: resultForm.ctrAfter ? parseFloat(resultForm.ctrAfter) : null,
       };
-      const res = await fetch(`${API}/tracking/experiment/${expId}`, {
+      const res = await apiFetch(`${API}/tracking/experiment/${expId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -336,7 +336,7 @@ function ExperimentLog({ experiments, onRefresh }) {
   async function handleDelete(expId) {
     if (!window.confirm("Delete this experiment? This can't be undone.")) return;
     try {
-      const res = await fetch(`${API}/tracking/experiment/${expId}`, { method: 'DELETE' });
+      const res = await apiFetch(`${API}/tracking/experiment/${expId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete');
       onRefresh();
     } catch (err) {
@@ -522,7 +522,7 @@ function CompetitorAnalysis({ listings }) {
     setLoading(true);
     setAnalysis(null);
     try {
-      const res = await fetch(`${API}/tracking/competitor-analyze`, {
+      const res = await apiFetch(`${API}/tracking/competitor-analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -636,7 +636,7 @@ function ListingDetail({ detail, name, onBack }) {
   async function handleSeoSuggest() {
     setSeoLoading(true);
     try {
-      const res = await fetch(`${API}/tracking/seo-suggest`, {
+      const res = await apiFetch(`${API}/tracking/seo-suggest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ listingName: name }),

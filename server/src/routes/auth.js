@@ -1,6 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
-const { getToken, saveToken, saveOAuthState, getOAuthState, deleteOAuthState } = require('../db/database');
+const { getToken, getTokenByUserId, saveToken, saveOAuthState, getOAuthState, deleteOAuthState } = require('../db/database');
 const router = express.Router();
 
 function base64url(buffer) {
@@ -8,8 +8,8 @@ function base64url(buffer) {
 }
 
 // Refresh an expired access token
-async function refreshAccessToken(shopId) {
-  const token = await getToken(shopId);
+async function refreshAccessToken(userId, shopId) {
+  const token = await getToken(userId, shopId);
   if (!token || !token.refresh_token) return null;
 
   const res = await fetch('https://api.etsy.com/v3/public/oauth/token', {
@@ -29,7 +29,7 @@ async function refreshAccessToken(shopId) {
   }
 
   const expiresAt = new Date(Date.now() + data.expires_in * 1000).toISOString();
-  await saveToken(shopId, {
+  await saveToken(userId, shopId, {
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
     expiresAt,
@@ -38,27 +38,34 @@ async function refreshAccessToken(shopId) {
   return data.access_token;
 }
 
-// Get a valid access token, refreshing if expired
-async function getValidToken(shopId) {
-  const token = await getToken(shopId);
+// Get a valid access token for a user, refreshing if expired
+async function getValidToken(userId) {
+  const token = await getTokenByUserId(userId);
   if (!token) return null;
 
   if (token.expires_at && new Date(token.expires_at) < new Date()) {
-    return await refreshAccessToken(shopId);
+    return await refreshAccessToken(userId, token.shop_id);
   }
 
   return token.access_token;
 }
 
+// Get shop ID for a user
+async function getUserShopId(userId) {
+  const token = await getTokenByUserId(userId);
+  return token ? token.shop_id : null;
+}
+
 // Step 1 — Start OAuth flow
 router.get('/etsy/start', async (req, res) => {
   try {
+    const userId = req.session.userId;
     const codeVerifier = base64url(crypto.randomBytes(32));
     const codeChallenge = base64url(crypto.createHash('sha256').update(codeVerifier).digest());
     const state = base64url(crypto.randomBytes(16));
 
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    await saveOAuthState(state, codeVerifier, expiresAt);
+    await saveOAuthState(state, codeVerifier, expiresAt, userId);
 
     const serverUrl = process.env.SERVER_URL || 'http://localhost:3003';
     const params = new URLSearchParams({
@@ -110,9 +117,10 @@ router.get('/etsy/callback', async (req, res) => {
 
     await deleteOAuthState(state);
 
+    const userId = oauthRow.user_id;
     const shopId = process.env.ETSY_SHOP_ID || 'default';
     const expiresAt = new Date(Date.now() + tokenData.expires_in * 1000).toISOString();
-    await saveToken(shopId, {
+    await saveToken(userId, shopId, {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       expiresAt,
@@ -129,8 +137,7 @@ router.get('/etsy/callback', async (req, res) => {
 // Step 3 — Check connection status
 router.get('/etsy/status', async (req, res) => {
   try {
-    const shopId = process.env.ETSY_SHOP_ID || 'default';
-    const token = await getToken(shopId);
+    const token = await getTokenByUserId(req.session.userId);
     res.json({ connected: !!token });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -139,4 +146,5 @@ router.get('/etsy/status', async (req, res) => {
 
 module.exports = router;
 module.exports.getValidToken = getValidToken;
+module.exports.getUserShopId = getUserShopId;
 module.exports.refreshAccessToken = refreshAccessToken;

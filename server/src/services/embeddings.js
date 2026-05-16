@@ -32,9 +32,9 @@ function cosineSimilarity(vecA, vecB) {
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-async function findSimilarBriefs(queryText, limit = 3) {
+async function findSimilarBriefs(userId, queryText, limit = 3) {
   const queryEmbedding = await generateEmbedding(queryText);
-  const allBriefs = await getAllBriefEmbeddings();
+  const allBriefs = await getAllBriefEmbeddings(userId);
 
   const today = new Date().toISOString().split('T')[0];
 

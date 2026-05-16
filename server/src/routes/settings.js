@@ -1,5 +1,5 @@
 const express = require('express');
-const { getSettings, saveSetting, getToken } = require('../db/database');
+const { getSettings, saveSetting, getTokenByUserId } = require('../db/database');
 const router = express.Router();
 
 const keyMap = {
@@ -22,14 +22,14 @@ const reverseKeyMap = Object.fromEntries(
 
 router.get('/', async (req, res) => {
   try {
-    const raw = await getSettings();
+    const userId = req.session.userId;
+    const raw = await getSettings(userId);
     const result = {};
     for (const [dbKey, apiKey] of Object.entries(keyMap)) {
       result[apiKey] = raw[dbKey] ?? '';
     }
 
-    const shopId = process.env.ETSY_SHOP_ID || 'default';
-    const token = await getToken(shopId);
+    const token = await getTokenByUserId(userId);
     result.etsyConnected = !!token;
     result.anthropicConnected = !!process.env.ANTHROPIC_API_KEY;
 
@@ -42,10 +42,11 @@ router.get('/', async (req, res) => {
 
 router.post('/save', async (req, res) => {
   try {
+    const userId = req.session.userId;
     for (const [apiKey, value] of Object.entries(req.body)) {
       const dbKey = reverseKeyMap[apiKey];
       if (dbKey) {
-        await saveSetting(dbKey, value);
+        await saveSetting(userId, dbKey, value);
       }
     }
     res.json({ success: true });

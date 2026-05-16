@@ -1,13 +1,68 @@
 const { query } = require('./postgres');
 
 async function migrate() {
+  // --- Users table ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      name TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
+  // --- Session store ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS "session" (
+      "sid" VARCHAR NOT NULL COLLATE "default",
+      "sess" JSON NOT NULL,
+      "expire" TIMESTAMP(6) NOT NULL,
+      CONSTRAINT "session_pkey" PRIMARY KEY ("sid")
+    );
+  `);
+  await safeQuery('CREATE INDEX IF NOT EXISTS "IDX_session_expire" ON "session" ("expire")');
+
+  // --- OAuth state ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS oauth_state (
+      state TEXT PRIMARY KEY,
+      verifier TEXT NOT NULL,
+      user_id INTEGER REFERENCES users(id),
+      expires_at TIMESTAMPTZ NOT NULL
+    );
+  `);
+
+  // --- Screenshot cache (shared, not per-user) ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS screenshot_cache (
+      id TEXT PRIMARY KEY,
+      file_hash TEXT UNIQUE NOT NULL,
+      label TEXT,
+      extracted JSONB NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
+  // --- Tables that need user_id scoping ---
+  // For existing databases, we add user_id columns and unique constraints.
+  // For fresh databases, CREATE TABLE IF NOT EXISTS creates them with the right schema.
+
+  // Settings (composite PK: key + user_id)
   await query(`
     CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
+      key TEXT NOT NULL,
       value TEXT,
+      user_id INTEGER REFERENCES users(id),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+  `);
+  await safeQuery('ALTER TABLE settings ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_pkey');
+  await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS settings_key_user ON settings(key, user_id)');
 
+  // Briefs
+  await query(`
     CREATE TABLE IF NOT EXISTS briefs (
       id TEXT PRIMARY KEY,
       date TIMESTAMPTZ NOT NULL,
@@ -16,9 +71,15 @@ async function migrate() {
       data_sources JSONB,
       key_insights TEXT,
       embedding JSONB,
+      user_id INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
+  `);
+  await safeQuery('ALTER TABLE briefs ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_briefs_user ON briefs(user_id)');
 
+  // Experiments
+  await query(`
     CREATE TABLE IF NOT EXISTS experiments (
       id TEXT PRIMARY KEY,
       date DATE,
@@ -29,33 +90,59 @@ async function migrate() {
       confirmed BOOLEAN DEFAULT FALSE,
       ctr_before NUMERIC,
       ctr_after NUMERIC,
+      user_id INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
+  `);
+  await safeQuery('ALTER TABLE experiments ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_experiments_user ON experiments(user_id)');
 
+  // Milestones (composite unique: id + user_id)
+  await query(`
     CREATE TABLE IF NOT EXISTS milestones (
-      id TEXT PRIMARY KEY,
+      id TEXT NOT NULL,
       label TEXT NOT NULL,
       sort_order INTEGER NOT NULL,
       achieved BOOLEAN DEFAULT FALSE,
-      achieved_at TIMESTAMPTZ
+      achieved_at TIMESTAMPTZ,
+      user_id INTEGER REFERENCES users(id)
     );
+  `);
+  await safeQuery('ALTER TABLE milestones ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('ALTER TABLE milestones DROP CONSTRAINT IF EXISTS milestones_pkey');
+  await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS milestones_id_user ON milestones(id, user_id)');
 
+  // Listing pulse (composite unique: name + user_id)
+  await query(`
     CREATE TABLE IF NOT EXISTS listing_pulse (
-      name TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
       ctr NUMERIC DEFAULT 0,
       signal TEXT DEFAULT 'watch',
-      trend TEXT DEFAULT 'stable'
+      trend TEXT DEFAULT 'stable',
+      user_id INTEGER REFERENCES users(id)
     );
+  `);
+  await safeQuery('ALTER TABLE listing_pulse ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('ALTER TABLE listing_pulse DROP CONSTRAINT IF EXISTS listing_pulse_pkey');
+  await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS listing_pulse_name_user ON listing_pulse(name, user_id)');
 
+  // Listing pulse history
+  await query(`
     CREATE TABLE IF NOT EXISTS listing_pulse_history (
       id SERIAL PRIMARY KEY,
       listing_name TEXT NOT NULL,
       ctr NUMERIC DEFAULT 0,
+      user_id INTEGER REFERENCES users(id),
       recorded_at TIMESTAMPTZ DEFAULT NOW()
     );
+  `);
+  await safeQuery('ALTER TABLE listing_pulse_history ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_listing_pulse_history_user ON listing_pulse_history(user_id)');
 
+  // Shop pulse (one row per user)
+  await query(`
     CREATE TABLE IF NOT EXISTS shop_pulse (
-      id INTEGER PRIMARY KEY DEFAULT 1,
+      id SERIAL PRIMARY KEY,
       visits_30d INTEGER DEFAULT 0,
       ad_impressions INTEGER DEFAULT 0,
       ad_clicks INTEGER DEFAULT 0,
@@ -63,118 +150,39 @@ async function migrate() {
       warm_leads INTEGER DEFAULT 0,
       sales INTEGER DEFAULT 0,
       last_brief_date TIMESTAMPTZ,
+      user_id INTEGER REFERENCES users(id),
       updated_at TIMESTAMPTZ
     );
+  `);
+  await safeQuery('ALTER TABLE shop_pulse ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  // Add UNIQUE constraint on user_id for ON CONFLICT support
+  await safeQuery('ALTER TABLE shop_pulse ADD CONSTRAINT shop_pulse_user_unique UNIQUE (user_id)');
 
+  // Tokens (composite unique: shop_id + user_id)
+  await query(`
     CREATE TABLE IF NOT EXISTS tokens (
-      shop_id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL,
       access_token TEXT NOT NULL,
       refresh_token TEXT,
       expires_at TIMESTAMPTZ,
+      user_id INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ
     );
-
-    CREATE TABLE IF NOT EXISTS oauth_state (
-      state TEXT PRIMARY KEY,
-      verifier TEXT NOT NULL,
-      expires_at TIMESTAMPTZ NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS screenshot_cache (
-      id TEXT PRIMARY KEY,
-      file_hash TEXT UNIQUE NOT NULL,
-      label TEXT,
-      extracted JSONB NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
   `);
+  await safeQuery('ALTER TABLE tokens ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('ALTER TABLE tokens DROP CONSTRAINT IF EXISTS tokens_pkey');
+  await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS tokens_shop_user ON tokens(shop_id, user_id)');
 
-  // Seed milestones if empty
-  const { rows: milestones } = await query('SELECT COUNT(*) AS c FROM milestones');
-  if (parseInt(milestones[0].c) === 0) {
-    const now = new Date().toISOString();
-    const seeds = [
-      ['shop_launched', 'Shop launched', 1, true, now],
-      ['first_impression', 'First ad impression', 2, true, now],
-      ['first_favorite', 'First favorite', 3, true, now],
-      ['first_sale', 'First sale', 4, false, null],
-      ['first_review', 'First review', 5, false, null],
-      ['ten_sales', '10 sales', 6, false, null],
-      ['first_repeat', 'First repeat buyer', 7, false, null],
-      ['fifty_sales', '50 sales', 8, false, null],
-      ['first_niche', 'Expanded to new niche', 9, false, null],
-    ];
-    for (const [id, label, sort_order, achieved, achieved_at] of seeds) {
-      await query(
-        'INSERT INTO milestones (id, label, sort_order, achieved, achieved_at) VALUES ($1, $2, $3, $4, $5)',
-        [id, label, sort_order, achieved, achieved_at]
-      );
-    }
-  }
-
-  // Seed shop_pulse if empty
-  const { rows: pulse } = await query('SELECT COUNT(*) AS c FROM shop_pulse');
-  if (parseInt(pulse[0].c) === 0) {
-    await query(
-      `INSERT INTO shop_pulse (id, visits_30d, ad_impressions, ad_clicks, blended_ctr, warm_leads, sales, updated_at)
-       VALUES (1, 0, 5590, 56, '1.0%', 4, 0, NOW())`
-    );
-  }
-
-  // Seed experiments if empty
-  const { rows: exps } = await query('SELECT COUNT(*) AS c FROM experiments');
-  if (parseInt(exps[0].c) === 0) {
-    await query(
-      `INSERT INTO experiments (id, date, type, listing, description, result, confirmed, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-      ['exp_seed_1', '2026-04-28', 'hero_swap', 'Ultimate PCOS Wellness Bundle',
-       'Swapped hero image to emotional framing — From Guessing to Knowing',
-       'CTR improved 0.8% → 1.5% in 72hrs', true]
-    );
-  }
-
-  // Seed listing_pulse if empty
-  const { rows: lp } = await query('SELECT COUNT(*) AS c FROM listing_pulse');
-  if (parseInt(lp[0].c) === 0) {
-    const listings = [
-      ['Wellness Foundations Bundle', 2.2, 'strong', 'stable'],
-      ['Ultimate Wellness Bundle', 1.5, 'strong', 'up'],
-      ['TTC Journey Bundle', 1.4, 'watch', 'stable'],
-      ['Workout Tracker', 0, 'pause', 'stable'],
-      ['Cycle Tracker', 0, 'pause', 'stable'],
-      ['Fertility Tracker standalone', 0, 'pause', 'stable'],
-    ];
-    for (const [name, ctr, signal, trend] of listings) {
-      await query(
-        'INSERT INTO listing_pulse (name, ctr, signal, trend) VALUES ($1, $2, $3, $4)',
-        [name, ctr, signal, trend]
-      );
-    }
-  }
-
-  // Seed settings if empty
-  const { rows: settings } = await query('SELECT COUNT(*) AS c FROM settings');
-  if (parseInt(settings[0].c) === 0) {
-    const defaults = [
-      ['shop_name', ''],
-      ['launch_date', '2026-04-11'],
-      ['niche', 'PCOS'],
-      ['stage', 'pre-first-sale'],
-      ['seo_update_date', '2026-04-18'],
-      ['brief_tone', 'balanced'],
-      ['priority_focus', 'all'],
-      ['notes', ''],
-    ];
-    for (const [key, value] of defaults) {
-      await query(
-        'INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW())',
-        [key, value]
-      );
-    }
-  }
+  // Add oauth_state user_id
+  await safeQuery('ALTER TABLE oauth_state ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
 
   console.log('Database ready');
+}
+
+// Helper that silently ignores errors (for idempotent schema changes)
+async function safeQuery(sql) {
+  try { await query(sql); } catch { /* already applied */ }
 }
 
 module.exports = { migrate };

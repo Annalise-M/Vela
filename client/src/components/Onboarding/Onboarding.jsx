@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { API } from '../../api';
+import { API, apiFetch } from '../../api';
 import styles from './Onboarding.module.css';
 
 const STEPS = [
@@ -27,7 +27,7 @@ export default function Onboarding({ onComplete }) {
   async function saveAndNext() {
     setSaving(true);
     try {
-      await fetch(`${API}/settings/save`, {
+      await apiFetch(`${API}/settings/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),

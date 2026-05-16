@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import styles from './Nav.module.css';
 
 function Nav() {
@@ -10,6 +11,7 @@ function Nav() {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     setOpen(false);
@@ -31,6 +33,16 @@ function Nav() {
         >
           {dark ? '☀' : '☾'}
         </button>
+        {user && (
+          <button
+            className={styles.userBtn}
+            onClick={logout}
+            title={`Signed in as ${user.email}`}
+            aria-label="Sign out"
+          >
+            {(user.name || user.email)[0].toUpperCase()}
+          </button>
+        )}
         <button
           className={styles.hamburger}
           onClick={() => setOpen(o => !o)}

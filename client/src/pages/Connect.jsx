@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { API } from '../api';
+import { API, apiFetch } from '../api';
 import styles from './Connect.module.css';
 
 function Connect() {
   const [connected, setConnected] = useState(null);
 
   useEffect(() => {
-    fetch(`${API}/auth/etsy/status`)
+    apiFetch(`${API}/auth/etsy/status`)
       .then(res => res.json())
       .then(data => setConnected(data.connected))
       .catch(() => setConnected(false));

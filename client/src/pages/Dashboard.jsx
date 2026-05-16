@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import BriefCard from '../components/BriefCard/BriefCard';
 import GuidedUpload from '../components/GuidedUpload/GuidedUpload';
-import { API } from '../api';
+import { API, apiFetch } from '../api';
 import styles from './Dashboard.module.css';
 
 const STEP_LABELS = {
@@ -47,13 +47,13 @@ function Dashboard() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/auth/etsy/status`).then(r => r.json()),
-      fetch(`${API}/settings`).then(r => r.json()),
+      apiFetch(`${API}/auth/etsy/status`).then(r => r.json()),
+      apiFetch(`${API}/settings`).then(r => r.json()),
     ]).then(([auth, sett]) => {
       setConnected(auth.connected);
       setSettings(sett);
       if (!brief) {
-        fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+        apiFetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
           setBriefCount(briefs.length);
           const todayStart = new Date();
           todayStart.setHours(0, 0, 0, 0);
@@ -64,7 +64,7 @@ function Dashboard() {
           }
         });
       } else {
-        fetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+        apiFetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
           setBriefCount(briefs.length);
         });
       }
@@ -89,7 +89,7 @@ function Dashboard() {
 
       setProgress({ step: 'extract', detail: `Uploading ${files.length} screenshots...`, current: 0, total: files.length });
 
-      const res = await fetch(`${API}/brief/generate`, {
+      const res = await apiFetch(`${API}/brief/generate`, {
         method: 'POST',
         body: files.length > 0 ? formData : JSON.stringify({}),
         headers: files.length > 0 ? undefined : { 'Content-Type': 'application/json' },

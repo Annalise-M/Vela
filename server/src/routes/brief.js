@@ -28,12 +28,13 @@ const upload = multer({
 
 router.post('/generate', upload.array('screenshots', 50), async (req, res) => {
   const jobId = `job_${Date.now()}`;
+  const userId = req.session.userId;
 
   try {
     // Rate limit
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
-    const todaysBriefs = await getBriefs({});
+    const todaysBriefs = await getBriefs(userId, {});
     const todayCount = todaysBriefs.filter(b => new Date(b.date) >= todayStart).length;
     if (todayCount >= DAILY_BRIEF_LIMIT) {
       return res.status(429).json({
@@ -115,7 +116,7 @@ router.post('/generate', upload.array('screenshots', 50), async (req, res) => {
 
     // Generate brief
     jobs.set(jobId, { step: 'brief', detail: 'Writing your brief...' });
-    const briefPromise = generateBrief({ screenshotAnalysis });
+    const briefPromise = generateBrief({ userId, screenshotAnalysis });
     const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Brief generation timed out')), BRIEF_TIMEOUT_MS)
     );
@@ -151,7 +152,7 @@ router.get('/progress/:jobId', (req, res) => {
 
 router.get('/history', async (req, res) => {
   try {
-    const history = await getBriefHistory();
+    const history = await getBriefHistory(req.session.userId);
     res.json(history);
   } catch (err) {
     console.error('Brief history error:', err);

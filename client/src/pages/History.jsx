@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import BriefCard from '../components/BriefCard/BriefCard';
-import { API } from '../api';
+import { API, apiFetch } from '../api';
 import styles from './History.module.css';
 
 function History() {
@@ -9,7 +9,7 @@ function History() {
   const [expanded, setExpanded] = useState(null);
 
   useEffect(() => {
-    fetch(`${API}/brief/history`)
+    apiFetch(`${API}/brief/history`)
       .then(res => res.json())
       .then(setBriefs)
       .catch(() => setBriefs([]))

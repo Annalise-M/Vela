@@ -63,6 +63,27 @@
   background: var(--color-surface-alt);
 }
 
+.userBtn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: var(--color-coral);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.2s;
+}
+
+.userBtn:hover {
+  opacity: 0.85;
+}
+
 /* Hamburger button — hidden on desktop */
 .hamburger {
   display: none;
