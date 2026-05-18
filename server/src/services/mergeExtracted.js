@@ -26,12 +26,31 @@ function mergeExtracted(extractions) {
     }
   }
 
+  // Deduplicate listing arrays after merging across screenshots
+  if (merged.listingPerformance) {
+    merged.listingPerformance = deduplicateListings(merged.listingPerformance);
+  }
+  if (merged.adsPerformance?.listings) {
+    merged.adsPerformance.listings = deduplicateListings(merged.adsPerformance.listings);
+  }
+
   // Clean up empty corrections array
   if (merged.labelCorrections.length === 0) {
     delete merged.labelCorrections;
   }
 
   return merged;
+}
+
+// Deduplicate listings by name/title (case-insensitive), keeping the last occurrence
+function deduplicateListings(listings) {
+  const seen = new Map();
+  for (const listing of listings) {
+    const key = (listing.name || listing.title || '').toLowerCase().trim();
+    if (!key) continue;
+    seen.set(key, listing);
+  }
+  return Array.from(seen.values());
 }
 
 function deepMerge(base, addition) {
@@ -48,4 +67,4 @@ function deepMerge(base, addition) {
   return result;
 }
 
-module.exports = { mergeExtracted };
+module.exports = { mergeExtracted, deduplicateListings };

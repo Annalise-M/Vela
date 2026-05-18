@@ -33,6 +33,20 @@ const shopContext = {
 };
 
 function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext }) {
+  // Validate screenshot listing counts against ground truth
+  if (screenshotAnalysis) {
+    const groundTruthCount = shopData?.activeListings || listings?.length || null;
+    if (groundTruthCount && screenshotAnalysis.listingPerformance) {
+      const visionCount = screenshotAnalysis.listingPerformance.length;
+      if (visionCount > groundTruthCount) {
+        screenshotAnalysis._listingCountNote =
+          `Vision extracted ${visionCount} listings but ground truth is ${groundTruthCount}. ` +
+          'Vision count may include duplicates due to scroll position. Using ground truth count as authoritative.';
+        screenshotAnalysis.listingPerformance = screenshotAnalysis.listingPerformance.slice(0, groundTruthCount);
+      }
+    }
+  }
+
   const launchDate = settings?.launch_date || '2026-04-11';
   const daysSinceLaunch = Math.floor((Date.now() - new Date(launchDate).getTime()) / 86400000);
   const stage = settings?.stage || shopContext.stage;
@@ -106,6 +120,7 @@ Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
 Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
 Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
+${screenshotAnalysis?._listingCountNote ? `⚠️ ${screenshotAnalysis._listingCountNote}` : ''}
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
 ${memoryContext || ''}
 `;

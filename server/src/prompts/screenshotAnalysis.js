@@ -77,6 +77,7 @@ Rules:
 - Numbers should be plain numbers (no currency symbols or % signs in the values)
 - Currency amounts in USD unless otherwise indicated
 - If the screenshot is not from an Etsy dashboard, return: { "error": "This does not appear to be an Etsy seller dashboard screenshot" }
-- Be precise — do not guess or hallucinate values`;
+- Be precise — do not guess or hallucinate values
+- This screenshot may show a scrolled view of a shop. Do not count the same listing twice. If you see partial views of listings at the top or bottom of the screenshot (cut off), do not count them as separate listings. Report only the complete, fully visible listings.`;
 
 module.exports = { SCREENSHOT_ANALYSIS_PROMPT };
