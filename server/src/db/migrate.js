@@ -76,6 +76,7 @@ async function migrate() {
     );
   `);
   await safeQuery('ALTER TABLE briefs ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
+  await safeQuery('ALTER TABLE briefs ADD COLUMN IF NOT EXISTS raw_extracted JSONB');
   await safeQuery('CREATE INDEX IF NOT EXISTS idx_briefs_user ON briefs(user_id)');
 
   // Experiments

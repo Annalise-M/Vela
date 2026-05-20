@@ -381,7 +381,12 @@ function ExperimentLog({ experiments, onRefresh }) {
               </div>
             </div>
             <div className={styles.expListing}>{exp.listing}</div>
-            <div className={styles.expDesc}>{exp.description}</div>
+            <div className={styles.expDesc}>
+              {exp.description?.startsWith('[Auto-detected]') && (
+                <span className={styles.autoDetectedBadge}>AUTO-DETECTED</span>
+              )}
+              {exp.description?.replace(/^\[Auto-detected\]\s*/, '')}
+            </div>
 
             {/* Result display */}
             {exp.result && (
@@ -722,7 +727,12 @@ function ListingDetail({ detail, name, onBack }) {
                       <span className={styles.expType}>{e.type.replace(/_/g, ' ')}</span>
                       <span className={styles.expDate}>{e.date}</span>
                     </div>
-                    <div className={styles.expDesc}>{e.description}</div>
+                    <div className={styles.expDesc}>
+                      {e.description?.startsWith('[Auto-detected]') && (
+                        <span className={styles.autoDetectedBadge}>AUTO-DETECTED</span>
+                      )}
+                      {e.description?.replace(/^\[Auto-detected\]\s*/, '')}
+                    </div>
                     {e.result && (
                       <div className={styles.expResult}>
                         {e.result}

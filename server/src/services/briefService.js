@@ -125,6 +125,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
       screenshot: !!screenshotAnalysis,
       previousBriefs: briefCount,
     },
+    rawExtracted: screenshotAnalysis || null,
   };
 
   await saveBrief(userId, brief);

@@ -4,8 +4,8 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
-const { mergeExtracted } = require('../services/mergeExtracted');
-const { getBriefs } = require('../db/database');
+const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
+const { getBriefs, getLastBriefExtracted, addExperiment } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
@@ -112,6 +112,36 @@ router.post('/generate', upload.array('screenshots', 50), async (req, res) => {
       screenshotAnalysis = typeof req.body.screenshotAnalysis === 'string'
         ? JSON.parse(req.body.screenshotAnalysis)
         : req.body.screenshotAnalysis;
+    }
+
+    // Detect changes from previous brief's extracted data
+    let detectedChanges = [];
+    if (screenshotAnalysis) {
+      try {
+        const prevExtracted = await getLastBriefExtracted(userId);
+        detectedChanges = detectChanges(screenshotAnalysis, prevExtracted);
+        if (detectedChanges.length > 0) {
+          console.log(`[changes] Detected ${detectedChanges.length} change(s)`);
+          for (const change of detectedChanges) {
+            await addExperiment(userId, {
+              type: change.type,
+              listing: change.listing,
+              description: `[Auto-detected] ${change.description}`,
+              date: change.date,
+            });
+          }
+          screenshotAnalysis.detectedChanges = detectedChanges;
+        }
+      } catch (err) {
+        console.error('[changes] Detection error (non-fatal):', err.message);
+      }
+    }
+
+    // Manual changes from the user
+    const manualChanges = req.body.manualChanges;
+    if (manualChanges?.trim()) {
+      screenshotAnalysis = screenshotAnalysis || {};
+      screenshotAnalysis.manualChanges = manualChanges.trim();
     }
 
     // Generate brief

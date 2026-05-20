@@ -34,6 +34,7 @@ function Dashboard() {
   const [uploadExpanded, setUploadExpanded] = useState(false);
   const [labelCorrections, setLabelCorrections] = useState([]);
   const [briefCount, setBriefCount] = useState(0);
+  const [manualChanges, setManualChanges] = useState('');
   const briefRef = useRef(null);
 
   function setBrief(b) {
@@ -87,6 +88,10 @@ function Dashboard() {
         formData.append('labels', JSON.stringify(files.map(f => f.label)));
       }
 
+      if (manualChanges.trim()) {
+        formData.append('manualChanges', manualChanges.trim());
+      }
+
       setProgress({ step: 'extract', detail: `Uploading ${files.length} screenshots...`, current: 0, total: files.length });
 
       const res = await apiFetch(`${API}/brief/generate`, {
@@ -114,6 +119,7 @@ function Dashboard() {
 
       files.forEach(f => URL.revokeObjectURL(f.preview));
       setFiles([]);
+      setManualChanges('');
       setUploadExpanded(false);
 
       setTimeout(() => {
@@ -202,6 +208,23 @@ function Dashboard() {
             connected={connected}
             isFirstBrief={isFirstBrief}
           />
+
+          {/* Manual changes */}
+          {!generating && (
+            <div className={styles.changesSection}>
+              <label className={styles.changesLabel}>What changed since your last brief?</label>
+              <p className={styles.changesHint}>
+                Optional — toggled ads on/off, swapped a hero image, changed prices, added listings, etc.
+              </p>
+              <textarea
+                className={styles.changesInput}
+                placeholder="e.g. Toggled off Fertility Tracker and Cycle Tracker ads. Started working on Recipe Collection hero image."
+                value={manualChanges}
+                onChange={e => setManualChanges(e.target.value)}
+                rows={3}
+              />
+            </div>
+          )}
 
           {/* Compression summary */}
           {totalSavings > 0 && !generating && (

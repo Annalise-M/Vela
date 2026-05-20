@@ -123,7 +123,7 @@ describe('saveBrief', () => {
     const params = mockQuery.mock.calls[0][1];
     expect(params[0]).toBe('brief_1');
     expect(params[2]).toBe('Test');
-    expect(params[7]).toBe(USER_ID);
+    expect(params[8]).toBe(USER_ID);
   });
 });
 

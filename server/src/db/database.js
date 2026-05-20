@@ -135,15 +135,25 @@ async function saveSetting(userId, key, value) {
 }
 
 // --- Briefs ---
-async function saveBrief(userId, { id, date, headline, markdown, dataSources, keyInsights, embedding }) {
-  await query(`INSERT INTO briefs (id, date, headline, markdown, data_sources, key_insights, embedding, user_id, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+async function saveBrief(userId, { id, date, headline, markdown, dataSources, keyInsights, embedding, rawExtracted }) {
+  await query(`INSERT INTO briefs (id, date, headline, markdown, data_sources, key_insights, embedding, raw_extracted, user_id, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
     ON CONFLICT(id) DO UPDATE SET
-      key_insights = EXCLUDED.key_insights,
-      embedding = EXCLUDED.embedding`,
+      key_insights = COALESCE(EXCLUDED.key_insights, briefs.key_insights),
+      embedding = COALESCE(EXCLUDED.embedding, briefs.embedding),
+      raw_extracted = COALESCE(EXCLUDED.raw_extracted, briefs.raw_extracted)`,
     [id, date, headline, markdown, JSON.stringify(dataSources || {}), keyInsights || null,
-     embedding ? JSON.stringify(JSON.parse(embedding)) : null, userId]
+     embedding ? JSON.stringify(JSON.parse(embedding)) : null,
+     rawExtracted ? JSON.stringify(rawExtracted) : null, userId]
   );
+}
+
+async function getLastBriefExtracted(userId) {
+  const { rows } = await query(
+    'SELECT raw_extracted FROM briefs WHERE user_id = $1 AND raw_extracted IS NOT NULL ORDER BY date DESC LIMIT 1',
+    [userId]
+  );
+  return rows[0]?.raw_extracted || null;
 }
 
 async function getBriefs(userId, { limit, excludeToday } = {}) {
@@ -234,7 +244,7 @@ module.exports = {
   getListingPulseHistory, getListingExperiments,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
-  saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount,
+  saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
   getShopMemory, saveShopMemory,
   saveOAuthState, getOAuthState, deleteOAuthState,
 };

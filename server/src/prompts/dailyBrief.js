@@ -79,6 +79,20 @@ ${userNotes ? `Seller notes: ${userNotes}` : ''}
     pulseSection = `\nListing pulse (tracked over time):\n${pulseLines.join('\n')}`;
   }
 
+  // ─── DETECTED CHANGES ───
+  const detectedChanges = screenshotAnalysis?.detectedChanges || [];
+  const manualChanges = screenshotAnalysis?.manualChanges || '';
+
+  let changesSection = '';
+  if (detectedChanges.length > 0) {
+    changesSection += `\nCHANGES DETECTED SINCE LAST BRIEF:\n${detectedChanges.map(c =>
+      `- ${c.type}: ${c.listing} — ${c.description}`
+    ).join('\n')}\n`;
+  }
+  if (manualChanges) {
+    changesSection += `\nCHANGES REPORTED BY SHOP OWNER:\n${manualChanges}\n\nAcknowledge these changes in the brief. If they represent experiments, reference the expected observation window.\n`;
+  }
+
   // ─── DATA ───
   const DATA = `
 ## TODAY'S DATA
@@ -89,6 +103,7 @@ Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None u
 ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
 ${pulseSection}
+${changesSection}
 ${memoryContext || ''}
 `;
 
