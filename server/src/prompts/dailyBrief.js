@@ -1,38 +1,4 @@
-const shopContext = {
-  daysSinceLaunch: 31,
-  stage: 'pre-first-sale',
-  daysSinceSEOUpdate: 24,
-  warmLeads: 4,
-  autoOffers: {
-    favorites: 'FANFAV15 — 15% off (active)',
-    abandonedCart: 'YOUFORGOTSOMETHING — 15% off (active)',
-    thankYou: 'THANKYOU — 20% off (active)',
-  },
-  heroSwapHistory: [
-    { listing: 'Ultimate PCOS Wellness Bundle', date: '2026-04-28', checkBack: '2026-05-12', status: 'confirmed-win', result: 'CTR 0.8% → 1.5%' },
-    { listing: 'Ultimate PCOS Wellness Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'Second refinement' },
-    { listing: 'PCOS Nutrition System Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'Was 0.04% CTR, swapped to emotional framing' },
-    { listing: 'PCOS TTC Journey Bundle', date: '2026-05-15', checkBack: '2026-05-22', status: 'pending', result: 'CTR dropped from 1.4% to 0%' },
-  ],
-  unswappedListings: [
-    'PCOS Recipe Collection', 'PCOS Workout Tracker', 'PCOS Supplement Tracker',
-    'PCOS Cycle Tracker', 'PCOS Fertility Tracker standalone', 'PCOS Starter Bundle',
-  ],
-  featuredOrder: ['Blood Work Tracker', 'Ultimate Wellness Bundle', 'Nutrition System Bundle', 'Wellness Foundations Bundle'],
-  listingImpressions: [
-    { name: 'Workout Tracker', impressions: '141-278', ctr: '0%', canPause: true },
-    { name: 'TTC Journey Bundle', impressions: '~80', ctr: '0%', canPause: false, reason: 'hero just swapped May 15' },
-    { name: 'Fertility Tracker standalone', impressions: '16-24', ctr: '0%', canPause: false, reason: 'too few impressions' },
-    { name: 'Cycle Tracker', impressions: '7-16', ctr: '0%', canPause: false, reason: 'too few impressions' },
-  ],
-  topPerformers: [
-    'Wellness Foundations Bundle — 2.2% CTR',
-    'Ultimate Wellness Bundle — 1.5% CTR',
-    'Blood Work Tracker — 8.8% CTR (low impressions)',
-  ],
-};
-
-function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext }) {
+function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse }) {
   // Validate screenshot listing counts against ground truth
   if (screenshotAnalysis) {
     const groundTruthCount = shopData?.activeListings || listings?.length || null;
@@ -47,12 +13,16 @@ function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysi
     }
   }
 
-  const launchDate = settings?.launch_date || '2026-04-11';
-  const daysSinceLaunch = Math.floor((Date.now() - new Date(launchDate).getTime()) / 86400000);
-  const stage = settings?.stage || shopContext.stage;
-  const niche = settings?.niche || 'PCOS';
-  const seoDate = settings?.seo_update_date || '2026-04-18';
-  const daysSinceSEO = Math.floor((Date.now() - new Date(seoDate).getTime()) / 86400000);
+  const launchDate = settings?.launch_date;
+  const daysSinceLaunch = launchDate
+    ? Math.floor((Date.now() - new Date(launchDate).getTime()) / 86400000)
+    : null;
+  const stage = settings?.stage || 'unknown';
+  const niche = settings?.niche || 'general';
+  const seoDate = settings?.seo_update_date;
+  const daysSinceSEO = seoDate
+    ? Math.floor((Date.now() - new Date(seoDate).getTime()) / 86400000)
+    : null;
   const tone = settings?.brief_tone || 'balanced';
   const priorityFocus = settings?.priority_focus || 'all';
   const userNotes = settings?.notes || '';
@@ -63,55 +33,51 @@ function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysi
     balanced: 'Be direct and opinionated but include enough context to explain why.',
   };
 
-  // Compute recent swaps (< 14 days)
-  const recentSwaps = shopContext.heroSwapHistory
-    .filter(h => (Date.now() - new Date(h.date).getTime()) / 86400000 < 14)
-    .map(h => h.listing);
-  const uniqueRecentSwaps = [...new Set(recentSwaps)];
-
-  // Low impression listings
-  const lowImpressionListings = shopContext.listingImpressions
-    .filter(l => !l.canPause)
-    .map(l => `${l.name} (${l.impressions} impressions — ${l.reason})`);
-
-  const validPauseCandidates = shopContext.listingImpressions
-    .filter(l => l.canPause)
-    .map(l => `${l.name} (${l.impressions} impressions, ${l.ctr} CTR)`);
-
   // ─── HARD RULES (front-loaded) ───
+  const swapRules = recentSwaps?.length > 0
+    ? recentSwaps.map(l => `  - ${l} — swapped recently, in observation window`).join('\n')
+    : '  (No recent swaps in observation)';
+
   const HARD_RULES = `
 ## HARD RULES — EVERY RECOMMENDATION MUST PASS THESE
 
 ETSY ADS (the platform only allows shop-wide daily budget + per-listing on/off):
-  ✅ "Toggle off [listing] in Etsy Ads"
-  ✅ "Adjust daily budget to $X"
-  ✅ "Improve hero image on [listing]"
-  ❌ NEVER: "Allocate/reallocate budget to [listing]"
-  ❌ NEVER: "Increase spend/bid on [listing]"
-  ❌ NEVER: Any per-listing budget language
+  OK: "Toggle off [listing] in Etsy Ads"
+  OK: "Adjust daily budget to $X"
+  OK: "Improve hero image on [listing]"
+  NEVER: "Allocate/reallocate budget to [listing]"
+  NEVER: "Increase spend/bid on [listing]"
+  NEVER: Any per-listing budget language
   When pausing a listing, do NOT name where budget goes. Just say "toggle off."
 
-HERO SWAPS (do not recommend swapping these — swapped within 14 days):
-${uniqueRecentSwaps.map(l => `  ❌ ${l} — swapped recently, in observation`).join('\n')}
-  ✅ OK to recommend swaps on: ${shopContext.unswappedListings.join(', ')}
+HERO SWAPS — do not recommend swapping these (swapped within 14 days):
+${swapRules}
 
-PAUSE THRESHOLDS (need 150+ impressions to recommend pausing):
-  ✅ Can pause: ${validPauseCandidates.join('; ') || 'none'}
-${lowImpressionListings.map(l => `  ❌ Cannot pause: ${l}`).join('\n')}
+PAUSE THRESHOLDS: Need 150+ ad impressions before recommending pausing a listing's ads.
+  If a listing has fewer than 150 impressions, say "monitor — insufficient data" instead.
 `;
 
-  // ─── SHOP CONTEXT (concise) ───
+  // ─── CONTEXT ───
+  const contextParts = [];
+  if (daysSinceLaunch != null) contextParts.push(`Day ${daysSinceLaunch} post-launch`);
+  if (stage !== 'unknown') contextParts.push(`Stage: ${stage}`);
+  contextParts.push(`Niche: ${niche}`);
+  if (daysSinceSEO != null) contextParts.push(`SEO updated ${daysSinceSEO} days ago`);
+
   const SHOP_CONTEXT = `
 ## SHOP CONTEXT
-Day ${daysSinceLaunch} post-launch. Stage: ${stage}. Niche: ${niche}. SEO updated ${daysSinceSEO} days ago.
-${shopContext.warmLeads} warm leads (favorites) with auto-offer coupons active.
-Top performers: ${shopContext.topPerformers.join('; ')}.
-Hero swap Apr 28 on Ultimate Bundle: CTR 0.8% → 1.5% (proven method).
-May 15: swapped Nutrition System, TTC Journey, refined Ultimate Bundle. Check back May 22.
-Featured order updated May 15: ${shopContext.featuredOrder.join(' → ')}.
+${contextParts.join('. ')}.
 ${userNotes ? `Seller notes: ${userNotes}` : ''}
-Calibrate advice to a pre-first-sale shop. Improving CTR and growing favorites IS progress.
 `;
+
+  // ─── LISTING PULSE (from tracking DB) ───
+  let pulseSection = '';
+  if (listingPulse?.length > 0) {
+    const pulseLines = listingPulse.map(l =>
+      `  ${l.name}: ${l.ctr}% CTR [${l.signal}] trend: ${l.trend}`
+    );
+    pulseSection = `\nListing pulse (tracked over time):\n${pulseLines.join('\n')}`;
+  }
 
   // ─── DATA ───
   const DATA = `
@@ -120,8 +86,9 @@ Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
 Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
 Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
-${screenshotAnalysis?._listingCountNote ? `⚠️ ${screenshotAnalysis._listingCountNote}` : ''}
+${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
+${pulseSection}
 ${memoryContext || ''}
 `;
 
@@ -151,21 +118,24 @@ Bullet list. One metric per bullet, short. Do NOT cram multiple listings into on
 - Compliant with ALL hard rules above
 
 ### 6. PATTERNS & MEMORY
-Emerging patterns, trajectory tracking, seasonal flags.
+Reference the shop memory. Note emerging patterns, trajectory changes, seasonal flags.
+Call out what's improving or declining compared to previous sessions.
 
 Keep under 800 words total. Every claim must reference actual data. Never make up numbers.
 `;
 
   // ─── FINAL CHECK (repeated at end for recency bias) ───
+  const swapNames = recentSwaps?.length > 0 ? recentSwaps.join(' or ') : 'none currently';
+
   const FINAL_CHECK = `
 ## FINAL CHECK — READ BEFORE OUTPUTTING
 
 Review every action item you wrote. For each one:
 1. Does it suggest per-listing budget control (allocate, reallocate, increase bid, move spend)?
    → Rewrite: use "toggle off" language only. Do not name a destination listing for budget.
-2. Does it recommend a hero swap on ${uniqueRecentSwaps.join(' or ')}?
-   → Remove or redirect to an untested listing: ${shopContext.unswappedListings.slice(0, 3).join(', ')}.
-3. Does it recommend pausing ${lowImpressionListings.map(l => l.split(' (')[0]).join(' or ')}?
+2. Does it recommend a hero swap on ${swapNames}?
+   → Remove or redirect to a listing that hasn't been swapped recently.
+3. Does it recommend pausing a listing with fewer than 150 ad impressions?
    → Change to "monitor — insufficient data" language.
 
 Only output after all checks pass.
@@ -179,4 +149,4 @@ ${INSTRUCTIONS}
 ${FINAL_CHECK}`;
 }
 
-module.exports = { buildDailyBriefPrompt, shopContext };
+module.exports = { buildDailyBriefPrompt };

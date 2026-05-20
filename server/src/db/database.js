@@ -176,6 +176,23 @@ async function getBriefCount(userId) {
   return parseInt(rows[0].count);
 }
 
+// --- Shop Memory ---
+async function getShopMemory(userId) {
+  const { rows } = await query('SELECT * FROM shop_memory WHERE user_id = $1', [userId]);
+  return rows[0] || null;
+}
+
+async function saveShopMemory(userId, content, briefCount) {
+  await query(`INSERT INTO shop_memory (user_id, content, brief_count, updated_at)
+    VALUES ($1, $2, $3, NOW())
+    ON CONFLICT (user_id) DO UPDATE SET
+      content = EXCLUDED.content,
+      brief_count = EXCLUDED.brief_count,
+      updated_at = NOW()`,
+    [userId, content, briefCount]
+  );
+}
+
 // --- OAuth state ---
 async function saveOAuthState(state, verifier, expiresAt, userId) {
   await query('DELETE FROM oauth_state WHERE expires_at < NOW()');
@@ -218,5 +235,6 @@ module.exports = {
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
   saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount,
+  getShopMemory, saveShopMemory,
   saveOAuthState, getOAuthState, deleteOAuthState,
 };

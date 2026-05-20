@@ -2,9 +2,10 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken, getUserShopId } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
+const { buildMemoryContext, updateShopMemory } = require('./memoryService');
 
 const client = new Anthropic();
 
@@ -58,37 +59,20 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     }
   }
 
-  const settings = await getSettings(userId);
-  const recentBriefs = await getBriefs(userId, { limit: 3 });
+  const [settings, recentBriefs, memoryContext, experiments, listingPulse] = await Promise.all([
+    getSettings(userId),
+    getBriefs(userId, { limit: 3 }),
+    buildMemoryContext(userId),
+    getExperiments(userId),
+    getListingPulse(userId),
+  ]);
 
-  // Build memory context from previous brief insights
-  let memoryContext = '';
-  const existingBriefs = await getBriefs(userId, { limit: 1 });
-  if (existingBriefs.length > 0 && existingBriefs[0].key_insights) {
-    try {
-      const { findSimilarBriefs } = require('./embeddings');
-      const recentInsights = recentBriefs
-        .filter(b => b.key_insights)
-        .map(b => b.key_insights)
-        .join(' ');
-      if (recentInsights) {
-        const similar = await findSimilarBriefs(userId, recentInsights, 3);
-        if (similar.length > 0) {
-          const memoryEntries = similar.map(b => {
-            const dateStr = new Date(b.date).toLocaleDateString();
-            return `[Session from ${dateStr}] ${b.key_insights}`;
-          }).join('\n\n');
-          memoryContext = `\n\n## MEMORY FROM PAST SESSIONS\nThese are relevant insights from your shop's history — use them to give context-aware, compounding advice:\n\n${memoryEntries}\n\nReference this history where relevant. Note patterns. Call out if something is improving or declining over time.`;
-        }
-      }
-    } catch (err) {
-      console.error('Memory retrieval error (non-fatal):', err.message);
-    }
-  }
-
-  if (!memoryContext && existingBriefs.length === 0) {
-    memoryContext = '\n\n## MEMORY\nThis is the first brief session. No historical context available yet. Establish baselines for future comparison.';
-  }
+  // Build dynamic constraints from DB for hard rules + validation
+  const recentSwaps = experiments
+    .filter(e => e.type === 'hero_swap' && e.date && (Date.now() - new Date(e.date).getTime()) / 86400000 < 14)
+    .map(e => e.listing)
+    .filter(Boolean);
+  const uniqueRecentSwaps = [...new Set(recentSwaps)];
 
   const prompt = buildDailyBriefPrompt({
     shopData,
@@ -101,6 +85,8 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     })),
     settings,
     memoryContext,
+    recentSwaps: uniqueRecentSwaps,
+    listingPulse,
   });
 
   const response = await withRetry(() => client.messages.create({
@@ -117,7 +103,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
   // Validate and fix constraint violations via a second Claude pass
   try {
     console.log('[brief] Running validator...');
-    markdown = await validateBrief(markdown);
+    markdown = await validateBrief(markdown, { recentSwaps: uniqueRecentSwaps });
     console.log('[brief] Validator complete');
   } catch (err) {
     console.error('[brief] Validation error (non-fatal):', err.message);
@@ -143,12 +129,15 @@ async function generateBrief({ userId, screenshotAnalysis }) {
 
   await saveBrief(userId, brief);
 
-  // Extract key insights and generate embedding (async, non-blocking)
+  // Async post-processing: insights, memory, tracking
   extractAndEmbedInsights(userId, brief).catch(err =>
     console.error('Embedding error (non-fatal):', err.message)
   );
 
-  // Update tracking data after brief generation
+  updateShopMemory(userId, brief).catch(err =>
+    console.error('Memory update error (non-fatal):', err.message)
+  );
+
   updateTrackingFromBrief({ userId, screenshotAnalysis, shopData, receipts, brief }).catch(err =>
     console.error('Tracking update error (non-fatal):', err.message)
   );

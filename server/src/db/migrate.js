@@ -177,6 +177,16 @@ async function migrate() {
   // Add oauth_state user_id
   await safeQuery('ALTER TABLE oauth_state ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
 
+  // --- Shop memory (rolling cumulative memory per user) ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS shop_memory (
+      user_id INTEGER REFERENCES users(id) UNIQUE,
+      content TEXT NOT NULL DEFAULT '',
+      brief_count INTEGER DEFAULT 0,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
   console.log('Database ready');
 }
 
