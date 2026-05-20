@@ -69,18 +69,19 @@ const CONTEXTS = {
   },
 };
 
+const MAX_FILES = 50;
+
 function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFirstBrief }) {
+  const [mode, setMode] = useState(isFirstBrief ? 'guided' : 'quick');
   const [context, setContext] = useState(isFirstBrief ? 'first' : 'daily');
   const [expandedCategory, setExpandedCategory] = useState(null);
 
   const currentContext = CONTEXTS[context];
-
   const MAX_PER_CATEGORY = 20;
 
-  async function addFiles(categoryId, accepted) {
-    const category = UPLOAD_CATEGORIES.find(c => c.id === categoryId);
-    const catCount = categoryFiles(categoryId).length;
-    const remaining = MAX_PER_CATEGORY - catCount;
+  async function compressAndAdd(accepted, categoryId = null) {
+    const category = categoryId ? UPLOAD_CATEGORIES.find(c => c.id === categoryId) : null;
+    const remaining = MAX_FILES - files.length;
     const toAdd = accepted.slice(0, Math.max(0, remaining));
 
     const newFiles = [];
@@ -90,19 +91,18 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
         newFiles.push({
           file: compressed,
           preview: URL.createObjectURL(compressed),
-          label: category?.label || 'Other',
-          categoryId,
+          label: category?.label || 'Screenshot',
+          categoryId: categoryId || 'quick',
           originalSize,
           compressedSize,
           savings,
         });
       } catch {
-        // Fallback to original if compression fails
         newFiles.push({
           file,
           preview: URL.createObjectURL(file),
-          label: category?.label || 'Other',
-          categoryId,
+          label: category?.label || 'Screenshot',
+          categoryId: categoryId || 'quick',
           originalSize: file.size,
           compressedSize: file.size,
           savings: 0,
@@ -125,6 +125,144 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
 
   return (
     <div className={styles.guided}>
+      {/* Mode toggle */}
+      <div className={styles.modeBar}>
+        <button
+          className={`${styles.modeTab} ${mode === 'quick' ? styles.modeTabActive : ''}`}
+          onClick={() => setMode('quick')}
+        >
+          Quick Upload
+        </button>
+        <button
+          className={`${styles.modeTab} ${mode === 'guided' ? styles.modeTabActive : ''}`}
+          onClick={() => setMode('guided')}
+        >
+          Organize by Category
+        </button>
+      </div>
+
+      {mode === 'quick' ? (
+        <QuickUploadMode
+          files={files}
+          onDrop={(accepted) => compressAndAdd(accepted)}
+          onRemove={removeFile}
+          generating={generating}
+        />
+      ) : (
+        <GuidedMode
+          files={files}
+          context={context}
+          setContext={setContext}
+          currentContext={currentContext}
+          expandedCategory={expandedCategory}
+          setExpandedCategory={setExpandedCategory}
+          categoryFiles={categoryFiles}
+          addFiles={(categoryId, accepted) => compressAndAdd(accepted, categoryId)}
+          removeFile={removeFile}
+          generating={generating}
+          maxPerCategory={MAX_PER_CATEGORY}
+          isFirstBrief={isFirstBrief}
+        />
+      )}
+
+      {/* Progress + Generate */}
+      <div className={styles.footer}>
+        {totalFiles > 0 && mode === 'guided' && (
+          <div className={styles.progress}>
+            <span className={styles.progressText}>
+              {filledCategories} of {currentContext.highlighted.length} suggested categories filled · {totalFiles} screenshot{totalFiles !== 1 ? 's' : ''} total
+            </span>
+            <div className={styles.progressBar}>
+              <div
+                className={styles.progressFill}
+                style={{ width: `${Math.min(100, (filledCategories / currentContext.highlighted.length) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <button
+          className={styles.generateBtn}
+          onClick={onGenerate}
+          disabled={generating || (totalFiles === 0 && !connected)}
+        >
+          {generating
+            ? 'Generating...'
+            : totalFiles > 0
+              ? `Generate Brief (${totalFiles} screenshot${totalFiles > 1 ? 's' : ''})`
+              : connected
+                ? 'Generate Brief (API data only)'
+                : 'Upload screenshots to generate'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QuickUploadMode({ files, onDrop, onRemove, generating }) {
+  const handleDrop = useCallback((accepted) => {
+    onDrop(accepted);
+  }, [onDrop]);
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop: handleDrop,
+    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
+    maxFiles: MAX_FILES,
+    maxSize: 10 * 1024 * 1024,
+    disabled: generating,
+  });
+
+  return (
+    <div className={styles.quickMode}>
+      <div
+        {...getRootProps()}
+        className={`${styles.quickDropzone} ${isDragActive ? styles.quickDropzoneActive : ''} ${generating ? styles.dropzoneDisabled : ''} ${files.length > 0 ? styles.quickDropzoneCompact : ''}`}
+      >
+        <input {...getInputProps()} aria-label="Upload all screenshots" />
+        {files.length === 0 ? (
+          <div className={styles.quickDropContent}>
+            <span className={styles.quickDropIcon}>+</span>
+            <span className={styles.quickDropTitle}>
+              {isDragActive ? 'Drop screenshots here' : 'Drop all your Etsy screenshots here'}
+            </span>
+            <span className={styles.quickDropHint}>
+              Stats, ads, search terms, listings — Vela will sort them out
+            </span>
+          </div>
+        ) : (
+          <span className={styles.quickDropAddMore}>
+            {isDragActive ? 'Drop to add' : '+ Add more screenshots'}
+          </span>
+        )}
+      </div>
+
+      {files.length > 0 && (
+        <div className={styles.quickPreviews}>
+          {files.map((f, i) => (
+            <div key={i} className={styles.quickPreview}>
+              <img src={f.preview} alt={f.file.name} className={styles.quickThumb} />
+              <button
+                className={styles.quickRemoveBtn}
+                onClick={(e) => { e.stopPropagation(); onRemove(i); }}
+                aria-label={`Remove ${f.file.name}`}
+              >
+                &times;
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GuidedMode({
+  files, context, setContext, currentContext,
+  expandedCategory, setExpandedCategory, categoryFiles,
+  addFiles, removeFile, generating, maxPerCategory, isFirstBrief,
+}) {
+  return (
+    <>
       {/* Context selector */}
       <div className={styles.contextBar}>
         <span className={styles.contextLabel}>I'm doing a:</span>
@@ -196,7 +334,7 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
                     </span>
                   </div>
 
-                  {catFiles.length < MAX_PER_CATEGORY ? (
+                  {catFiles.length < maxPerCategory ? (
                     <CategoryDropzone
                       categoryId={category.id}
                       onDrop={(accepted) => addFiles(category.id, accepted)}
@@ -204,7 +342,7 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
                     />
                   ) : (
                     <p className={styles.categoryFull}>
-                      Category full (max {MAX_PER_CATEGORY} screenshots)
+                      Category full (max {maxPerCategory} screenshots)
                     </p>
                   )}
 
@@ -243,38 +381,7 @@ function GuidedUpload({ files, setFiles, onGenerate, generating, connected, isFi
           );
         })}
       </div>
-
-      {/* Progress + Generate */}
-      <div className={styles.footer}>
-        {totalFiles > 0 && (
-          <div className={styles.progress}>
-            <span className={styles.progressText}>
-              {filledCategories} of {currentContext.highlighted.length} suggested categories filled · {totalFiles} screenshot{totalFiles !== 1 ? 's' : ''} total
-            </span>
-            <div className={styles.progressBar}>
-              <div
-                className={styles.progressFill}
-                style={{ width: `${Math.min(100, (filledCategories / currentContext.highlighted.length) * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        <button
-          className={styles.generateBtn}
-          onClick={onGenerate}
-          disabled={generating || (totalFiles === 0 && !connected)}
-        >
-          {generating
-            ? 'Generating...'
-            : totalFiles > 0
-              ? `Generate Brief (${totalFiles} screenshot${totalFiles > 1 ? 's' : ''})`
-              : connected
-                ? 'Generate Brief (API data only)'
-                : 'Upload screenshots to generate'}
-        </button>
-      </div>
-    </div>
+    </>
   );
 }
 

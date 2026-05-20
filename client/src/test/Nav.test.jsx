@@ -3,6 +3,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Nav from '../components/Nav/Nav';
 
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { email: 'test@example.com', name: 'Test' },
+    logout: vi.fn(),
+  }),
+}));
+
 const localStorageMock = (() => {
   let store = {};
   return {
