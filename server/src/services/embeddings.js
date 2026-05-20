@@ -39,9 +39,9 @@ async function findSimilarBriefs(userId, queryText, limit = 3) {
   const today = new Date().toISOString().split('T')[0];
 
   const scored = allBriefs
-    .filter(b => !b.date.startsWith(today))
+    .filter(b => !new Date(b.date).toISOString().startsWith(today))
     .map(b => {
-      const embedding = JSON.parse(b.embedding);
+      const embedding = typeof b.embedding === 'string' ? JSON.parse(b.embedding) : b.embedding;
       const similarity = cosineSimilarity(queryEmbedding, embedding);
       return { ...b, similarity };
     })
