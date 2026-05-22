@@ -188,6 +188,21 @@ async function migrate() {
     );
   `);
 
+  // --- Action state (completed actions per brief, authoritative source) ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS action_state (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id),
+      brief_id TEXT NOT NULL,
+      action_key TEXT NOT NULL,
+      action_text TEXT,
+      status TEXT DEFAULT 'complete',
+      confirmed_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+  await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS action_state_user_brief_key ON action_state(user_id, brief_id, action_key)');
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_action_state_user_brief ON action_state(user_id, brief_id)');
+
   console.log('Database ready');
 }
 

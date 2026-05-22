@@ -5,7 +5,7 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
-const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory } = require('../db/database');
+const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete } = require('../db/database');
 const { buildMemoryContext } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
@@ -201,9 +201,14 @@ function looksLikeConfirmation(text) {
   return CONFIRMATION_PATTERNS.some(p => p.test(text));
 }
 
+// Generate a stable key from action text for DB storage
+function actionKey(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
+}
+
 router.post('/ask', async (req, res) => {
   try {
-    const { briefMarkdown, question, history } = req.body;
+    const { briefMarkdown, question, history, actions, briefId } = req.body;
     if (!question) {
       return res.status(400).json({ error: 'question is required' });
     }
@@ -252,17 +257,57 @@ ${context}`,
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
 
-    // Check if the user's message confirms an action — log it to shop memory
+    // Check if the user's message confirms an action — log to shop memory + match action items + write DB
     let memoryUpdated = false;
+    let completedActions = [];
+    let completedActionKeys = [];
     if (looksLikeConfirmation(question)) {
       try {
+        const hasActions = Array.isArray(actions) && actions.length > 0;
+        const actionsList = hasActions
+          ? actions.map((a, i) => `[${i}] ${a}`).join('\n')
+          : '';
+
+        const extractPrompt = hasActions
+          ? `The user confirmed completing something. Do two things:
+1. Extract a short factual summary of what they confirmed (under 15 words).
+2. Check which action items they completed. Return matching indices.
+
+ACTION ITEMS:
+${actionsList}
+
+Respond in this exact format (no other text):
+SUMMARY: <summary>
+COMPLETED: <comma-separated indices, or "none">`
+          : 'Extract the confirmed action from the user message into a short factual summary (under 15 words). Output ONLY the summary, nothing else.';
+
         const extractRes = await ai.messages.create({
           model: 'claude-haiku-4-5-20251001',
-          max_tokens: 100,
-          system: 'Extract the confirmed action from the user message into a short factual summary (under 15 words). Output ONLY the summary, nothing else. Example: "Recipe Collection hero swap complete" or "Toggled off Fertility Tracker ads".',
+          max_tokens: 150,
+          system: extractPrompt,
           messages: [{ role: 'user', content: question }],
         });
-        const actionSummary = extractRes.content[0]?.text?.trim();
+        const extractText = extractRes.content[0]?.text?.trim() || '';
+
+        let actionSummary;
+        if (hasActions && extractText.includes('SUMMARY:')) {
+          const summaryMatch = extractText.match(/SUMMARY:\s*(.+)/i);
+          const completedMatch = extractText.match(/COMPLETED:\s*(.+)/i);
+          actionSummary = summaryMatch?.[1]?.trim();
+
+          if (completedMatch) {
+            const raw = completedMatch[1].trim();
+            if (raw.toLowerCase() !== 'none') {
+              completedActions = raw.split(',')
+                .map(s => parseInt(s.trim(), 10))
+                .filter(n => !isNaN(n) && n >= 0 && n < actions.length);
+            }
+          }
+        } else {
+          actionSummary = extractText;
+        }
+
+        // Write to shop memory
         if (actionSummary && actionSummary.length < 200) {
           const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
           const memoryLine = `[Confirmed ${today}] ${actionSummary}`;
@@ -270,15 +315,63 @@ ${context}`,
           memoryUpdated = true;
           console.log(`[memory] Appended confirmation: ${memoryLine}`);
         }
+
+        // Write completed actions to action_state DB
+        if (completedActions.length > 0 && briefId) {
+          for (const idx of completedActions) {
+            const text = actions[idx];
+            const key = actionKey(text);
+            await saveActionComplete(userId, briefId, key, text);
+            completedActionKeys.push(key);
+          }
+          console.log(`[actions] Saved ${completedActions.length} completed action(s) to DB for brief ${briefId}`);
+        }
       } catch (err) {
         console.error('[memory] Confirmation extraction error (non-fatal):', err.message);
       }
     }
 
-    res.json({ answer, memoryUpdated });
+    res.json({ answer, memoryUpdated, completedActions, completedActionKeys });
   } catch (err) {
     console.error('Brief ask error:', err);
     res.status(500).json({ error: 'Failed to get answer' });
+  }
+});
+
+// Get action completion state for a brief from DB (authoritative source)
+router.get('/state', async (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const { briefId } = req.query;
+    if (!briefId) {
+      return res.status(400).json({ error: 'briefId query param is required' });
+    }
+    const rows = await getActionState(userId, briefId);
+    const completedActions = rows.map(r => r.action_key);
+    res.json({ completedActions, actions: rows });
+  } catch (err) {
+    console.error('Action state error:', err);
+    res.status(500).json({ error: 'Failed to get action state' });
+  }
+});
+
+// Save action completion from manual checkbox toggle
+router.post('/state', express.json(), async (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const { briefId, actionKey: key, actionText, completed } = req.body;
+    if (!briefId || !key) {
+      return res.status(400).json({ error: 'briefId and actionKey are required' });
+    }
+    if (completed === false) {
+      await deleteActionComplete(userId, briefId, key);
+    } else {
+      await saveActionComplete(userId, briefId, key, actionText);
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Action state save error:', err);
+    res.status(500).json({ error: 'Failed to save action state' });
   }
 });
 

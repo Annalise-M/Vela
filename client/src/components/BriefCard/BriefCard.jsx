@@ -1,43 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { API, apiFetch } from '../../api';
+import { toActionKey, stripBold, parseBrief, parseActions } from '../../utils/briefParsing';
 import styles from './BriefCard.module.css';
 
-// Strip markdown bold markers from text
-function stripBold(text) {
-  return text.replace(/\*\*(.+?)\*\*/g, '$1');
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function writeCache(cacheKey, briefId, keysSet) {
+  localStorage.setItem(cacheKey, JSON.stringify({
+    briefId,
+    keys: [...keysSet],
+    cachedAt: new Date().toISOString(),
+  }));
 }
 
 // Convert markdown bold to HTML strong tags
 function boldToHtml(text) {
   return text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-}
-
-// Parse brief markdown into structured sections
-function parseBrief(markdown) {
-  if (!markdown) return { headline: '', sections: [] };
-
-  // Split on section headers: ### 1. HEADLINE, ### 2. KEY NUMBERS, etc.
-  const sectionPattern = /^###?\s*\d+\.\s*(.+)$/gm;
-  const parts = [];
-  let lastIndex = 0;
-  let match;
-
-  while ((match = sectionPattern.exec(markdown)) !== null) {
-    if (lastIndex > 0) {
-      parts[parts.length - 1].body = markdown.slice(lastIndex, match.index).trim();
-    }
-    parts.push({ title: match[1].trim().toUpperCase(), body: '' });
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (parts.length > 0) {
-    parts[parts.length - 1].body = markdown.slice(lastIndex).trim();
-  }
-
-  const rawHeadline = parts.find(p => p.title.includes('HEADLINE'))?.body?.split('\n')[0] || '';
-  const headline = stripBold(rawHeadline).replace(/^[#>\s]+/, '').trim();
-
-  return { headline, sections: parts };
 }
 
 // Extract key numbers from bullet list text
@@ -54,34 +32,6 @@ function parseKeyNumbers(text) {
     }
     return { label: clean, value: '' };
   }).filter(n => n.label);
-}
-
-// Parse action items with priority tags
-function parseActions(text) {
-  if (!text) return [];
-  // Split on lines that start with bullets, numbers, or priority tags
-  const lines = text.split('\n').filter(l => {
-    const t = l.trim();
-    return t.startsWith('-') || t.startsWith('*') || /^\d+\./.test(t) || /^\[?(HIGH|MEDIUM|LOW)\]?/i.test(t);
-  });
-  return lines.map(line => {
-    const clean = stripBold(line).replace(/^[\s\-\d.]+/, '').trim();
-    let priority = null;
-    let actionText = clean;
-
-    // Match priority at start — with or without brackets, colon, dash
-    const priorityMatch = clean.match(/^\[?(HIGH|MEDIUM|LOW)\]?\s*[:\-—]?\s*/i);
-    if (priorityMatch) {
-      priority = priorityMatch[1].toUpperCase();
-      actionText = clean.slice(priorityMatch[0].length).trim();
-    }
-
-    // Skip lines that look like explanatory paragraphs (no priority, very long)
-    // These are context lines between real action items
-    if (!priority && actionText.length > 120) return null;
-
-    return { priority, text: actionText };
-  }).filter(a => a && a.text);
 }
 
 // Parse bullet items from a section body
@@ -131,19 +81,6 @@ function numberTint(value) {
 
 function BriefCard({ brief, onDismiss }) {
   const { headline, sections } = useMemo(() => parseBrief(brief.markdown), [brief.markdown]);
-  const [checkedActions, setCheckedActions] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(`vela-actions-${brief.id || brief.date}`) || '[]');
-    } catch { return []; }
-  });
-
-  function toggleAction(index) {
-    setCheckedActions(prev => {
-      const next = prev.includes(index) ? prev.filter(i => i !== index) : [...prev, index];
-      localStorage.setItem(`vela-actions-${brief.id || brief.date}`, JSON.stringify(next));
-      return next;
-    });
-  }
 
   const keyNumbersSection = sections.find(s => s.title.includes('KEY NUMBERS'));
   const actionsSection = sections.find(s => s.title.includes('ACTION'));
@@ -156,6 +93,92 @@ function BriefCard({ brief, onDismiss }) {
   const working = workingSection ? parseBullets(workingSection.body) : [];
   const attention = attentionSection ? parseBullets(attentionSection.body) : [];
   const patterns = patternsSection ? parseBullets(patternsSection.body) : [];
+
+  // Build action keys for each action item
+  const actionKeys = useMemo(() => actions.map(a => toActionKey(a.text)), [actions]);
+
+  const briefId = brief.id || brief.date;
+  const cacheKey = `vela-actions-${briefId}`;
+
+  // Initialize from localStorage cache (fast, avoids flicker)
+  const [checkedKeys, setCheckedKeys] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || '{}');
+      if (cached.briefId === briefId && cached.cachedAt) {
+        const age = Date.now() - new Date(cached.cachedAt).getTime();
+        if (age < CACHE_TTL_MS) return new Set(cached.keys || []);
+      }
+    } catch {}
+    return new Set();
+  });
+  const hydratedRef = useRef(false);
+
+  // Hydrate from DB on mount — DB is authoritative
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    hydratedRef.current = true;
+
+    apiFetch(`${API}/brief/state?briefId=${encodeURIComponent(briefId)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.completedActions?.length > 0) {
+          setCheckedKeys(prev => {
+            const merged = new Set([...prev, ...data.completedActions]);
+            writeCache(cacheKey, briefId, merged);
+            return merged;
+          });
+        }
+      })
+      .catch(() => {}); // Non-fatal — localStorage cache remains
+  }, [briefId, cacheKey]);
+
+  function toggleAction(index) {
+    const key = actionKeys[index];
+    if (!key) return;
+
+    setCheckedKeys(prev => {
+      const next = new Set(prev);
+      const completed = !next.has(key);
+      if (completed) next.add(key);
+      else next.delete(key);
+      writeCache(cacheKey, briefId, next);
+
+      // Persist to DB
+      apiFetch(`${API}/brief/state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          briefId,
+          actionKey: key,
+          actionText: actions[index]?.text,
+          completed,
+        }),
+      }).catch(() => {}); // Non-fatal
+
+      return next;
+    });
+  }
+
+  // Sync when AskVela marks actions complete via event
+  const handleActionsUpdated = useCallback((e) => {
+    if (e.detail?.briefId === briefId && e.detail?.keys?.length > 0) {
+      setCheckedKeys(prev => {
+        const merged = new Set([...prev, ...e.detail.keys]);
+        writeCache(cacheKey, briefId, merged);
+        return merged;
+      });
+    }
+  }, [briefId, cacheKey]);
+
+  useEffect(() => {
+    window.addEventListener('vela-actions-updated', handleActionsUpdated);
+    return () => window.removeEventListener('vela-actions-updated', handleActionsUpdated);
+  }, [handleActionsUpdated]);
+
+  // Derive checked indices from keys for rendering
+  const checkedActions = actionKeys
+    .map((k, i) => checkedKeys.has(k) ? i : -1)
+    .filter(i => i >= 0);
 
   const dateStr = new Date(brief.date).toLocaleDateString('en-US', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
@@ -184,7 +207,7 @@ function BriefCard({ brief, onDismiss }) {
       {/* Headline */}
       {headline && <h2 className={styles.headline}>{headline}</h2>}
 
-      <BriefChat markdown={brief.markdown} />
+      <BriefChat markdown={brief.markdown} actions={actions} briefId={briefId} actionKeys={actionKeys} />
 
       {/* Today's Actions — up top for immediate visibility */}
       {actions.length > 0 && (
@@ -339,11 +362,13 @@ function BriefExport({ brief, dateStr }) {
   );
 }
 
-function BriefChat({ markdown }) {
+function BriefChat({ markdown, actions, briefId, actionKeys }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+
+  const actionTexts = useMemo(() => (actions || []).map(a => a.text), [actions]);
 
   async function handleSend(e) {
     e.preventDefault();
@@ -357,17 +382,30 @@ function BriefChat({ markdown }) {
     setLoading(true);
 
     try {
+      const body = {
+        briefMarkdown: markdown,
+        question: q,
+        history: messages,
+        briefId,
+      };
+      if (actionTexts.length > 0) {
+        body.actions = actionTexts;
+      }
+
       const res = await apiFetch(`${API}/brief/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          briefMarkdown: markdown,
-          question: q,
-          history: messages,
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+
+      // If server matched completed actions, notify BriefCard via event with keys
+      if (data.completedActionKeys?.length > 0 && briefId) {
+        window.dispatchEvent(new CustomEvent('vela-actions-updated', {
+          detail: { briefId, keys: data.completedActionKeys },
+        }));
+      }
     } catch {
       setMessages(prev => [...prev, { role: 'assistant', content: 'Something went wrong. Try again.' }]);
     } finally {

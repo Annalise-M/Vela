@@ -1,14 +1,17 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { API, apiFetch } from '../../api';
+import { extractActions } from '../../utils/briefParsing';
 import styles from './AskVela.module.css';
 
-function AskVela() {
+function AskVela({ brief }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const messagesRef = useRef(null);
   const inputRef = useRef(null);
+
+  const actions = useMemo(() => extractActions(brief?.markdown).map(a => a.text), [brief?.markdown]);
 
   useEffect(() => {
     if (expanded && inputRef.current) {
@@ -36,16 +39,28 @@ function AskVela() {
     setLoading(true);
 
     try {
+      const briefId = brief?.id || brief?.date;
+      const body = {
+        question: q,
+        history: messages,
+      };
+      if (briefId) body.briefId = briefId;
+      if (actions.length > 0) body.actions = actions;
+
       const res = await apiFetch(`${API}/brief/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: q,
-          history: messages,
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+
+      // If server matched completed actions, notify BriefCard via event with keys
+      if (data.completedActionKeys?.length > 0 && briefId) {
+        window.dispatchEvent(new CustomEvent('vela-actions-updated', {
+          detail: { briefId, keys: data.completedActionKeys },
+        }));
+      }
     } catch {
       setMessages(prev => [...prev, { role: 'assistant', content: 'Something went wrong. Try again.' }]);
     } finally {

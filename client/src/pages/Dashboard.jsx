@@ -188,7 +188,7 @@ function Dashboard() {
         )}
       </header>
 
-      <AskVela />
+      <AskVela brief={brief} />
 
       {/* Upload section */}
       {(!brief || uploadExpanded || generating || files.length > 0) && (
