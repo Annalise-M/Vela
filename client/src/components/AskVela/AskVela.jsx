@@ -8,10 +8,22 @@ function AskVela({ brief }) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [latestBrief, setLatestBrief] = useState(null);
   const messagesRef = useRef(null);
   const inputRef = useRef(null);
 
-  const actions = useMemo(() => extractActions(brief?.markdown).map(a => a.text), [brief?.markdown]);
+  // Use prop brief if available, otherwise fetch latest on mount
+  const activeBrief = brief || latestBrief;
+
+  useEffect(() => {
+    if (brief) return; // prop brief takes priority
+    apiFetch(`${API}/brief/history`).then(r => r.json()).then(briefs => {
+      if (briefs.length > 0) setLatestBrief(briefs[0]);
+    }).catch(() => {});
+  }, [brief]);
+
+  const actions = useMemo(() => extractActions(activeBrief?.markdown), [activeBrief?.markdown]);
+  const actionTexts = useMemo(() => actions.map(a => a.text), [actions]);
 
   useEffect(() => {
     if (expanded && inputRef.current) {
@@ -39,13 +51,13 @@ function AskVela({ brief }) {
     setLoading(true);
 
     try {
-      const briefId = brief?.id || brief?.date;
+      const briefId = activeBrief?.id || activeBrief?.date || null;
       const body = {
         question: q,
         history: messages,
       };
       if (briefId) body.briefId = briefId;
-      if (actions.length > 0) body.actions = actions;
+      if (actionTexts.length > 0) body.actions = actionTexts;
 
       const res = await apiFetch(`${API}/brief/ask`, {
         method: 'POST',

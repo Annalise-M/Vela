@@ -193,8 +193,8 @@ router.get('/history', async (req, res) => {
 
 // Confirmation patterns — user telling Vela they did something
 const CONFIRMATION_PATTERNS = [
-  /\b(i did|i've done|already|completed|finished|swapped|toggled off|toggled on|changed|updated|switched|removed|added|launched|turned off|turned on|set up|replaced|deleted|uploaded|published)\b/i,
-  /\b(done|did it|all set|took care of|went ahead|made the change|just did)\b/i,
+  /\b(i did|i've done|already|completed|confirmed|finished|swapped|toggled off|toggled on|changed|updated|switched|removed|added|launched|turned off|turned on|set up|replaced|deleted|uploaded|published|verified|checked)\b/i,
+  /\b(done|did it|all set|took care of|went ahead|made the change|just did|can confirm)\b/i,
 ];
 
 function looksLikeConfirmation(text) {
@@ -263,15 +263,20 @@ ${context}`,
     let completedActionKeys = [];
     if (looksLikeConfirmation(question)) {
       try {
-        const hasActions = Array.isArray(actions) && actions.length > 0;
+        const hasActions = Array.isArray(actions) && actions.length > 0 && briefId;
         const actionsList = hasActions
-          ? actions.map((a, i) => `[${i}] ${a}`).join('\n')
+          ? actions.map((a, i) => `Action ${i}: ${a}`).join('\n')
           : '';
 
         const extractPrompt = hasActions
           ? `The user confirmed completing something. Do two things:
 1. Extract a short factual summary of what they confirmed (under 15 words).
-2. Check which action items they completed. Return matching indices.
+2. Match their message to the most relevant action items by topic and intent.
+
+A message about "coupons" or "auto-offers" matches an action about confirming auto-offer coupons.
+A message about "hero swap" or "Recipe Collection" matches an action about hero images.
+Be generous with matching — if the topic clearly relates to an action, include it.
+Return [] only if no action is recognizable.
 
 ACTION ITEMS:
 ${actionsList}
