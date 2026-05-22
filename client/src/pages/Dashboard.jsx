@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import BriefCard from '../components/BriefCard/BriefCard';
 import GuidedUpload from '../components/GuidedUpload/GuidedUpload';
+import AskVela from '../components/AskVela/AskVela';
 import { API, apiFetch } from '../api';
 import styles from './Dashboard.module.css';
 
@@ -186,6 +187,8 @@ function Dashboard() {
           </button>
         )}
       </header>
+
+      <AskVela />
 
       {/* Upload section */}
       {(!brief || uploadExpanded || generating || files.length > 0) && (

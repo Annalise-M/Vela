@@ -276,46 +276,4 @@ Format each section clearly with headers.`,
   }
 });
 
-router.post('/competitor-analyze', express.json(), async (req, res) => {
-  try {
-    const userId = req.session.userId;
-    const { competitorUrl, myListings } = req.body;
-    if (!competitorUrl) return res.status(400).json({ error: 'competitorUrl is required' });
-
-    const settings = await getSettings(userId);
-    const niche = settings.niche || 'general';
-
-    const listingContext = myListings && myListings.length > 0
-      ? `\nMy current listings:\n${myListings.map(l => `- ${l.name} (CTR: ${l.ctr}%, Signal: ${l.signal})`).join('\n')}`
-      : '';
-
-    const response = await ai.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1024,
-      system: `You are Vela, an AI competitive analysis agent for Etsy sellers in the ${niche} niche. The user is sharing a competitor listing URL. Since you cannot browse the URL, analyze based on what the URL structure reveals and provide general competitive intelligence. Be concise and actionable.`,
-      messages: [{
-        role: 'user',
-        content: `Analyze this competitor listing and help me compete:
-
-Competitor URL: ${competitorUrl}
-My niche: ${niche}
-${listingContext}
-
-Provide:
-1. **What to learn** from this competitor (based on URL/shop patterns)
-2. **Differentiation ideas** (how to stand out)
-3. **SEO opportunities** (gaps I might exploit)
-4. **Action items** (3 specific next steps)
-
-Format with clear headers.`,
-      }],
-    });
-
-    res.json({ analysis: response.content[0]?.text || 'No analysis generated.' });
-  } catch (err) {
-    console.error('Competitor analyze error:', err);
-    res.status(500).json({ error: 'Failed to analyze competitor' });
-  }
-});
-
 module.exports = router;

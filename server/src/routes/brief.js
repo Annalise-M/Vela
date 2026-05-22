@@ -5,7 +5,8 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
-const { getBriefs, getLastBriefExtracted, addExperiment } = require('../db/database');
+const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory } = require('../db/database');
+const { buildMemoryContext } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
@@ -190,12 +191,47 @@ router.get('/history', async (req, res) => {
   }
 });
 
+// Confirmation patterns — user telling Vela they did something
+const CONFIRMATION_PATTERNS = [
+  /\b(i did|i've done|already|completed|finished|swapped|toggled off|toggled on|changed|updated|switched|removed|added|launched|turned off|turned on|set up|replaced|deleted|uploaded|published)\b/i,
+  /\b(done|did it|all set|took care of|went ahead|made the change|just did)\b/i,
+];
+
+function looksLikeConfirmation(text) {
+  return CONFIRMATION_PATTERNS.some(p => p.test(text));
+}
+
 router.post('/ask', async (req, res) => {
   try {
     const { briefMarkdown, question, history } = req.body;
-    if (!briefMarkdown || !question) {
-      return res.status(400).json({ error: 'briefMarkdown and question are required' });
+    if (!question) {
+      return res.status(400).json({ error: 'question is required' });
     }
+
+    const userId = req.session.userId;
+
+    // Always load shop memory for context
+    const shopMemory = await getShopMemory(userId);
+    const memoryContext = await buildMemoryContext(userId);
+
+    // Build context layers
+    const contextParts = [];
+    if (shopMemory?.content) {
+      contextParts.push(`## SHOP MEMORY\n${shopMemory.content}`);
+    }
+    if (briefMarkdown) {
+      contextParts.push(`## CURRENT BRIEF\n${briefMarkdown}`);
+    } else {
+      // No brief provided — add recent brief + full memory context
+      if (memoryContext) contextParts.push(memoryContext);
+      const recentBriefs = await getBriefs(userId, { limit: 1 });
+      const latestBrief = recentBriefs[0]?.markdown;
+      if (latestBrief) contextParts.push(`## LATEST BRIEF\n${latestBrief}`);
+    }
+
+    const context = contextParts.length > 0
+      ? contextParts.join('\n\n')
+      : 'No shop data or briefs available yet. Answer general Etsy seller questions as best you can.';
 
     const messages = [];
     if (history && Array.isArray(history)) {
@@ -208,18 +244,64 @@ router.post('/ask', async (req, res) => {
     const response = await withRetry(() => ai.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 1024,
-      system: `You are Vela, an AI shop intelligence agent for Etsy sellers. The user is asking about their daily brief. Be concise, actionable, and encouraging. Reference specific data from the brief when relevant.
+      system: `You are Vela, an AI shop intelligence agent for Etsy sellers. Be concise, actionable, and encouraging. Reference specific data when relevant. If the seller has no data yet, give helpful general guidance.
 
-Here is the brief they're asking about:
-${briefMarkdown}`,
+${context}`,
       messages,
     }));
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
-    res.json({ answer });
+
+    // Check if the user's message confirms an action — log it to shop memory
+    let memoryUpdated = false;
+    if (looksLikeConfirmation(question)) {
+      try {
+        const extractRes = await ai.messages.create({
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 100,
+          system: 'Extract the confirmed action from the user message into a short factual summary (under 15 words). Output ONLY the summary, nothing else. Example: "Recipe Collection hero swap complete" or "Toggled off Fertility Tracker ads".',
+          messages: [{ role: 'user', content: question }],
+        });
+        const actionSummary = extractRes.content[0]?.text?.trim();
+        if (actionSummary && actionSummary.length < 200) {
+          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          const memoryLine = `[Confirmed ${today}] ${actionSummary}`;
+          await appendShopMemory(userId, memoryLine);
+          memoryUpdated = true;
+          console.log(`[memory] Appended confirmation: ${memoryLine}`);
+        }
+      } catch (err) {
+        console.error('[memory] Confirmation extraction error (non-fatal):', err.message);
+      }
+    }
+
+    res.json({ answer, memoryUpdated });
   } catch (err) {
     console.error('Brief ask error:', err);
     res.status(500).json({ error: 'Failed to get answer' });
+  }
+});
+
+// Explicit memory append — for structured updates from the client
+router.post('/memory-append', express.json(), async (req, res) => {
+  try {
+    const { entry } = req.body;
+    if (!entry || typeof entry !== 'string') {
+      return res.status(400).json({ error: 'entry (string) is required' });
+    }
+    if (entry.length > 500) {
+      return res.status(400).json({ error: 'entry must be under 500 characters' });
+    }
+
+    const userId = req.session.userId;
+    const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const memoryLine = `[${today}] ${entry}`;
+    await appendShopMemory(userId, memoryLine);
+    console.log(`[memory] Manual append: ${memoryLine}`);
+    res.json({ success: true, entry: memoryLine });
+  } catch (err) {
+    console.error('Memory append error:', err);
+    res.status(500).json({ error: 'Failed to append to memory' });
   }
 });
 

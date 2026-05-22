@@ -125,7 +125,6 @@ function Tracking() {
         <ListingPulse listings={data.listingPulse} onSelect={handleSelectListing} />
       )}
       <ExperimentLog experiments={data.experiments} onRefresh={fetchData} />
-      <CompetitorAnalysis listings={data.listingPulse} />
       <MilestoneTracker milestones={data.milestones} warmLeads={data.shopPulse.warmLeads} />
       <MemoryInsights memory={memory} />
     </div>
@@ -511,75 +510,6 @@ function ExperimentLog({ experiments, onRefresh }) {
             {submitting ? 'Saving...' : 'Save Experiment'}
           </button>
         </form>
-      )}
-    </section>
-  );
-}
-
-function CompetitorAnalysis({ listings }) {
-  const [url, setUrl] = useState('');
-  const [analysis, setAnalysis] = useState(null);
-  const [loading, setLoading] = useState(false);
-
-  async function handleAnalyze(e) {
-    e.preventDefault();
-    if (!url.trim() || loading) return;
-    setLoading(true);
-    setAnalysis(null);
-    try {
-      const res = await apiFetch(`${API}/tracking/competitor-analyze`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          competitorUrl: url.trim(),
-          myListings: listings.map(l => ({ name: l.name, ctr: l.ctr, signal: l.signal })),
-        }),
-      });
-      const data = await res.json();
-      setAnalysis(data.analysis || data.error);
-    } catch {
-      setAnalysis('Failed to analyze. Try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <section className={styles.panel} aria-label="Competitor Analysis">
-      <h2 className={styles.panelTitle}>Competitor Analysis</h2>
-      <form className={styles.competitorForm} onSubmit={handleAnalyze}>
-        <label className="sr-only" htmlFor="competitor-url">Competitor listing URL</label>
-        <input
-          id="competitor-url"
-          className={styles.competitorInput}
-          value={url}
-          onChange={e => setUrl(e.target.value)}
-          placeholder="Paste an Etsy listing URL..."
-          type="url"
-        />
-        <button className={styles.competitorBtn} type="submit" disabled={loading || !url.trim()}>
-          {loading ? 'Analyzing...' : 'Analyze'}
-        </button>
-      </form>
-      {loading && <p className={styles.loadingText} role="status">Analyzing competitor listing...</p>}
-      {analysis && (
-        <div className={styles.competitorResult}>
-          {analysis.split('\n').map((line, i) => {
-            if (line.startsWith('**') && line.endsWith('**')) {
-              return <h4 key={i} className={styles.seoHeading}>{line.replace(/\*\*/g, '')}</h4>;
-            }
-            if (line.startsWith('- ') || line.startsWith('* ')) {
-              return <p key={i} className={styles.seoBullet}>{line.replace(/^[-*]\s/, '')}</p>;
-            }
-            if (line.match(/^\d+\.\s/)) {
-              return <p key={i} className={styles.seoBullet}>{line}</p>;
-            }
-            if (line.trim()) {
-              return <p key={i} className={styles.seoText}>{line}</p>;
-            }
-            return null;
-          })}
-        </div>
       )}
     </section>
   );

@@ -1,0 +1,98 @@
+import { useState, useRef, useEffect } from 'react';
+import { API, apiFetch } from '../../api';
+import styles from './AskVela.module.css';
+
+function AskVela() {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const messagesRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (expanded && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [expanded]);
+
+  useEffect(() => {
+    if (messagesRef.current) {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  async function handleSend(e) {
+    e.preventDefault();
+    const q = input.trim();
+    if (!q || loading) return;
+
+    if (!expanded) setExpanded(true);
+
+    const userMsg = { role: 'user', content: q };
+    const updated = [...messages, userMsg];
+    setMessages(updated);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const res = await apiFetch(`${API}/brief/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: q,
+          history: messages,
+        }),
+      });
+      const data = await res.json();
+      setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+    } catch {
+      setMessages(prev => [...prev, { role: 'assistant', content: 'Something went wrong. Try again.' }]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleClear() {
+    setMessages([]);
+    setExpanded(false);
+  }
+
+  return (
+    <section className={styles.askVela} aria-label="Ask Vela">
+      <form className={styles.inputRow} onSubmit={handleSend}>
+        <label className={styles.label} htmlFor="ask-vela-input">Ask Vela</label>
+        <div className={styles.inputWrap}>
+          <input
+            ref={inputRef}
+            id="ask-vela-input"
+            className={styles.input}
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            placeholder="What should I focus on today?"
+            disabled={loading}
+          />
+          <button className={styles.sendBtn} type="submit" disabled={loading || !input.trim()}>
+            {loading ? 'Thinking...' : 'Ask'}
+          </button>
+        </div>
+      </form>
+
+      {expanded && messages.length > 0 && (
+        <div className={styles.chat}>
+          <div className={styles.chatMessages} ref={messagesRef}>
+            {messages.map((m, i) => (
+              <div key={i} className={`${styles.chatMsg} ${m.role === 'user' ? styles.chatUser : styles.chatAssistant}`}>
+                {m.content}
+              </div>
+            ))}
+            {loading && <div className={`${styles.chatMsg} ${styles.chatAssistant}`}>Thinking...</div>}
+          </div>
+          <button className={styles.clearBtn} onClick={handleClear}>Clear conversation</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default AskVela;

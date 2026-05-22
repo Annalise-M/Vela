@@ -203,6 +203,19 @@ async function saveShopMemory(userId, content, briefCount) {
   );
 }
 
+async function appendShopMemory(userId, line) {
+  const existing = await getShopMemory(userId);
+  const content = existing?.content || '';
+  const updated = content.trimEnd() + '\n' + line;
+  await query(`INSERT INTO shop_memory (user_id, content, brief_count, updated_at)
+    VALUES ($1, $2, 0, NOW())
+    ON CONFLICT (user_id) DO UPDATE SET
+      content = EXCLUDED.content,
+      updated_at = NOW()`,
+    [userId, updated]
+  );
+}
+
 // --- OAuth state ---
 async function saveOAuthState(state, verifier, expiresAt, userId) {
   await query('DELETE FROM oauth_state WHERE expires_at < NOW()');
@@ -245,6 +258,6 @@ module.exports = {
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
   saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
-  getShopMemory, saveShopMemory,
+  getShopMemory, saveShopMemory, appendShopMemory,
   saveOAuthState, getOAuthState, deleteOAuthState,
 };
