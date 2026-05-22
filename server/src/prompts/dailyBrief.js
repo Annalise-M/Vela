@@ -1,4 +1,4 @@
-function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse }) {
+function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions }) {
   // Validate screenshot listing counts against ground truth
   if (screenshotAnalysis) {
     const groundTruthCount = shopData?.activeListings || listings?.length || null;
@@ -93,6 +93,12 @@ ${userNotes ? `Seller notes: ${userNotes}` : ''}
     changesSection += `\nCHANGES REPORTED BY SHOP OWNER:\n${manualChanges}\n\nAcknowledge these changes in the brief. If they represent experiments, reference the expected observation window.\n`;
   }
 
+  // ─── COMPLETED ACTIONS ───
+  let completedSection = '';
+  if (completedActions?.length > 0) {
+    completedSection = `\nACTIONS ALREADY COMPLETED (do NOT re-recommend these — they are done):\n${completedActions.map(a => `- ${a}`).join('\n')}\n`;
+  }
+
   // ─── DATA ───
   const DATA = `
 ## TODAY'S DATA
@@ -104,6 +110,7 @@ ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listin
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
 ${pulseSection}
 ${changesSection}
+${completedSection}
 ${memoryContext || ''}
 `;
 

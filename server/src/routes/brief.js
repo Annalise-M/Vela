@@ -206,14 +206,18 @@ function actionKey(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
 }
 
+// Image-related keywords that trigger auto-memory write
+const IMAGE_CONTEXT_PATTERNS = /\b(hero|listing|image|photo|mockup|canva|thumbnail|picture|swap|current|before|after)\b/i;
+
 router.post('/ask', async (req, res) => {
   try {
-    const { briefMarkdown, question, history, actions, briefId } = req.body;
+    const { briefMarkdown, question, history, actions, briefId, images } = req.body;
     if (!question) {
       return res.status(400).json({ error: 'question is required' });
     }
 
     const userId = req.session.userId;
+    const hasImages = Array.isArray(images) && images.length > 0;
 
     // Always load shop memory for context
     const shopMemory = await getShopMemory(userId);
@@ -244,18 +248,65 @@ router.post('/ask', async (req, res) => {
         messages.push({ role: msg.role, content: msg.content });
       }
     }
-    messages.push({ role: 'user', content: question });
+
+    // Build user message — text-only or multimodal with images
+    if (hasImages) {
+      const contentParts = images.slice(0, 4).map(img => ({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: img.mediaType,
+          data: img.data,
+        },
+      }));
+      contentParts.push({ type: 'text', text: question });
+      messages.push({ role: 'user', content: contentParts });
+    } else {
+      messages.push({ role: 'user', content: question });
+    }
+
+    const systemPrompt = `You are Vela, an AI shop intelligence agent for Etsy sellers. Be concise, actionable, and encouraging. Reference specific data when relevant. If the seller has no data yet, give helpful general guidance.
+
+Briefs are immutable once generated — you cannot edit or rewrite a brief that has been created. If the user asks you to update, change, or add something to the brief, explain this clearly and offer the correct alternative:
+- If they're sharing new information: offer to note it in shop memory so the NEXT brief reflects it automatically.
+- If they completed an action: acknowledge it — the confirmation system will update the action state automatically.
+- If they want a fresh brief: they can generate a new brief from the dashboard.
+Never ask the user to re-upload images they already shared in this session. If you can see images, analyze them directly.
+
+${hasImages ? 'The user has attached images. Analyze them carefully and describe what you see. If the images show hero images, listing photos, or mockups, assess the framing style (feature-forward vs outcome/emotional-led), composition, and potential improvements.' : ''}
+
+${context}`;
 
     const response = await withRetry(() => ai.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 1024,
-      system: `You are Vela, an AI shop intelligence agent for Etsy sellers. Be concise, actionable, and encouraging. Reference specific data when relevant. If the seller has no data yet, give helpful general guidance.
-
-${context}`,
+      system: systemPrompt,
       messages,
     }));
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
+
+    // If images were shared with relevant context, auto-write to shop memory
+    let imageMemoryWritten = false;
+    if (hasImages && IMAGE_CONTEXT_PATTERNS.test(question)) {
+      try {
+        const memoryExtract = await ai.messages.create({
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 200,
+          system: 'Summarize Vela\'s image analysis into a single shop memory line (under 100 chars). Focus on: which listing, framing style, and key observation. Output ONLY the summary, nothing else.',
+          messages: [{ role: 'user', content: answer }],
+        });
+        const summary = memoryExtract.content[0]?.text?.trim();
+        if (summary && summary.length < 300) {
+          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          const memoryLine = `[${today}] Hero image review: ${summary}`;
+          await appendShopMemory(userId, memoryLine);
+          imageMemoryWritten = true;
+        }
+      } catch (err) {
+        console.error('[memory] Image memory extraction error (non-fatal):', err.message);
+      }
+    }
 
     // Check if the user's message confirms an action — log to shop memory + match action items + write DB
     let memoryUpdated = false;
@@ -336,7 +387,7 @@ COMPLETED: <comma-separated indices, or "none">`
       }
     }
 
-    res.json({ answer, memoryUpdated, completedActions, completedActionKeys });
+    res.json({ answer, memoryUpdated: memoryUpdated || imageMemoryWritten, completedActions, completedActionKeys });
   } catch (err) {
     console.error('Brief ask error:', err);
     res.status(500).json({ error: 'Failed to get answer' });

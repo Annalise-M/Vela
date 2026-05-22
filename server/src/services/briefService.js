@@ -2,7 +2,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken, getUserShopId } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
 const { buildMemoryContext, updateShopMemory } = require('./memoryService');
@@ -67,6 +67,14 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     getListingPulse(userId),
   ]);
 
+  // Fetch completed actions from most recent brief so they aren't re-recommended
+  let completedActions = [];
+  if (recentBriefs.length > 0) {
+    const lastBriefId = recentBriefs[0].id;
+    const actionRows = await getActionState(userId, lastBriefId);
+    completedActions = actionRows.map(r => r.action_text).filter(Boolean);
+  }
+
   // Build dynamic constraints from DB for hard rules + validation
   const recentSwaps = experiments
     .filter(e => e.type === 'hero_swap' && e.date && (Date.now() - new Date(e.date).getTime()) / 86400000 < 14)
@@ -87,6 +95,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     memoryContext,
     recentSwaps: uniqueRecentSwaps,
     listingPulse,
+    completedActions,
   });
 
   const response = await withRetry(() => client.messages.create({
