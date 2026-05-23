@@ -218,14 +218,29 @@ async function appendShopMemory(userId, line) {
 
 // --- Action state (completed actions per brief) ---
 async function getActionState(userId, briefId) {
+  // Get actions for this brief
   const { rows } = await query(
     'SELECT action_key, action_text, status, confirmed_at FROM action_state WHERE user_id = $1 AND brief_id = $2',
     [userId, briefId]
   );
-  return rows;
+  // Also check for any action_keys completed across ANY brief (sticky completion)
+  const { rows: completedRows } = await query(
+    `SELECT DISTINCT action_key FROM action_state WHERE user_id = $1 AND status = 'complete'`,
+    [userId]
+  );
+  const completedKeys = new Set(completedRows.map(r => r.action_key));
+  // Mark any matching action as complete even if this brief's row doesn't exist yet
+  return rows.map(r => completedKeys.has(r.action_key) ? { ...r, status: 'complete' } : r);
 }
 
 async function saveActionComplete(userId, briefId, actionKey, actionText) {
+  // Check if already completed (in any brief) — don't downgrade
+  const { rows } = await query(
+    `SELECT 1 FROM action_state WHERE user_id = $1 AND action_key = $2 AND status = 'complete' LIMIT 1`,
+    [userId, actionKey]
+  );
+  if (rows.length > 0) return; // Already completed — sticky
+
   await query(`INSERT INTO action_state (user_id, brief_id, action_key, action_text, status, confirmed_at)
     VALUES ($1, $2, $3, $4, 'complete', NOW())
     ON CONFLICT (user_id, brief_id, action_key) DO UPDATE SET
@@ -236,6 +251,7 @@ async function saveActionComplete(userId, briefId, actionKey, actionText) {
 }
 
 async function deleteActionComplete(userId, briefId, key) {
+  // Only delete the row for this specific brief — if completed in another brief, that stays
   await query(
     'DELETE FROM action_state WHERE user_id = $1 AND brief_id = $2 AND action_key = $3',
     [userId, briefId, key]

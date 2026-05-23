@@ -7,14 +7,31 @@ function mergeExtracted(extractions) {
   };
 
   for (const { label, data } of extractions) {
+    // Collect listing prices from ALL image types — these are valid metadata
+    if (data.listingPrices?.length > 0) {
+      merged.listingPrices = [...(merged.listingPrices || []), ...data.listingPrices];
+    }
+
+    // For mockup/design images, collect framing notes but skip performance data
+    if (data.imageType === 'TYPE_3' || data.imageType === 'TYPE_4') {
+      if (data.rawNotes) {
+        merged.mockupNotes = [...(merged.mockupNotes || []), data.rawNotes];
+      }
+      continue;
+    }
+
     // Collect label corrections from any extraction
     if (data.labelCorrections) {
       merged.labelCorrections.push(...data.labelCorrections);
     }
 
     // Merge all data fields — arrays concatenate, objects deep-merge, scalars overwrite
+    // Revenue and adsPerformance only accepted from TYPE_1
     for (const [key, value] of Object.entries(data)) {
-      if (key === 'labelCorrections') continue;
+      if (key === 'labelCorrections' || key === 'listingPrices') continue;
+
+      // Only TYPE_1 can contribute revenue and ad spend data
+      if ((key === 'revenue' || key === 'adsPerformance') && data.imageType !== 'TYPE_1') continue;
 
       if (Array.isArray(value)) {
         merged[key] = [...(merged[key] || []), ...value];
@@ -32,6 +49,10 @@ function mergeExtracted(extractions) {
   }
   if (merged.adsPerformance?.listings) {
     merged.adsPerformance.listings = deduplicateListings(merged.adsPerformance.listings);
+  }
+  // Deduplicate listing prices by name
+  if (merged.listingPrices) {
+    merged.listingPrices = deduplicateListings(merged.listingPrices);
   }
 
   // Clean up empty corrections array

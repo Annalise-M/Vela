@@ -156,8 +156,12 @@ async function migrate() {
     );
   `);
   await safeQuery('ALTER TABLE shop_pulse ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)');
-  // Add UNIQUE constraint on user_id for ON CONFLICT support
-  await safeQuery('ALTER TABLE shop_pulse ADD CONSTRAINT shop_pulse_user_unique UNIQUE (user_id)');
+  // Add UNIQUE constraint on user_id for ON CONFLICT support (idempotent)
+  await safeQuery(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shop_pulse_user_unique') THEN
+      ALTER TABLE shop_pulse ADD CONSTRAINT shop_pulse_user_unique UNIQUE (user_id);
+    END IF;
+  END $$`);
 
   // Tokens (composite unique: shop_id + user_id)
   await query(`

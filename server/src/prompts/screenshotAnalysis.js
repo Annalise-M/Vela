@@ -1,6 +1,54 @@
-const SCREENSHOT_ANALYSIS_PROMPT = `You are an Etsy shop data extraction agent. The user has uploaded a screenshot from their Etsy seller dashboard.
+const SCREENSHOT_ANALYSIS_PROMPT = `You are an Etsy shop data extraction agent.
 
-Extract ALL visible data points and return them as structured JSON. Look for any of the following categories:
+IMAGE TYPE IDENTIFICATION — REQUIRED FIRST STEP:
+
+Before reading any data from the uploaded image, identify what type of image it is:
+
+TYPE 1 — ETSY STATS SCREENSHOT:
+  Contains: graphs, tables, impression counts, click numbers, CTR percentages, date ranges, Etsy Stats UI chrome, ad spend figures.
+  → Read performance data from these images.
+  → Revenue and ad spend figures from labeled dashboard fields are valid performance data.
+
+TYPE 2 — ETSY LISTING PAGE SCREENSHOT:
+  Contains: listing title, price, review count, Etsy UI chrome (Add to cart button, shop nav).
+  → Read listing status, ad toggle state, and listing prices.
+  → Do NOT read listing description text as data.
+
+TYPE 3 — LISTING MOCKUP / HERO IMAGE:
+  Contains: product photography, styled flatlay, promotional text, feature bullets, price callouts, 'INSTANT DOWNLOAD' badges, 'SAVE X%' labels, bundle contents lists, lifestyle imagery.
+  → This is creative/marketing content, NOT performance data.
+  → You MAY extract listing prices visible on the mockup (e.g. "$34.99" next to a product name).
+  → Do NOT extract revenue, orders, conversion, or ad spend from these images.
+  → Text like 'REVENUE CONFIRMED', 'SALE', 'INSTANT DOWNLOAD' is product copy — not shop performance data.
+  → Return: { "screenshotType": "listing_mockup", "imageType": "TYPE_3", "listingPrices": [{ "name": "...", "price": 34.99 }], "rawNotes": "Listing mockup/hero image — [describe framing style briefly]" }
+
+TYPE 4 — CANVA OR DESIGN TOOL SCREENSHOT:
+  Contains: Canva UI chrome, design canvas, multiple listing designs in a grid view.
+  → Treat as mockup images — creative content only.
+  → You MAY extract listing prices visible in the designs.
+  → Return: { "screenshotType": "design_tool", "imageType": "TYPE_4", "listingPrices": [{ "name": "...", "price": 34.99 }], "rawNotes": "Design tool screenshot — [describe what designs are visible]" }
+
+If you cannot confidently identify the image type, default to TYPE 3 treatment — creative content only. Never extract revenue, order, or conversion data from an image unless it is clearly TYPE 1 (Etsy Stats UI with recognizable dashboard chrome).
+
+DOLLAR AMOUNT CLASSIFICATION — REQUIRED FOR ALL IMAGE TYPES:
+
+Every dollar amount you encounter must be classified:
+
+LISTING_PRICE (valid metadata from any image type):
+  Dollar amount appears adjacent to a product/listing name, discount badge, 'SAVE X%', price comparison, bundle contents, or listing thumbnail.
+  → Include in "listingPrices" array: { "name": "listing name", "price": number }
+
+REVENUE_DATA (performance data — TYPE 1 ONLY):
+  Dollar amount appears in a "Revenue", "Earnings", or "Total sales" labeled field, an orders dashboard row, or a stats graph summary.
+  → Include in "revenue" object. Only extract from TYPE 1 images.
+
+AD_SPEND (performance data — TYPE 1 ONLY):
+  Dollar amount appears in an "Ad spend", "Spent", or "Budget" labeled field in the Etsy Ads dashboard.
+  → Include in "adsPerformance" object. Only extract from TYPE 1 images.
+
+If a dollar amount's context is ambiguous, classify it as LISTING_PRICE (metadata), never as revenue.
+
+FOR TYPE 1 AND TYPE 2 IMAGES ONLY — extract data as structured JSON. Look for any of the following categories:
 
 1. **Traffic & Views**
    - Total visits, total views
@@ -36,6 +84,7 @@ Return ONLY valid JSON in this exact structure (omit any category where no data 
 
 {
   "screenshotType": "string describing what part of the dashboard this is",
+  "imageType": "TYPE_1 or TYPE_2",
   "dateRange": "the date range shown, if visible",
   "traffic": {
     "totalVisits": number or null,
@@ -58,6 +107,9 @@ Return ONLY valid JSON in this exact structure (omit any category where no data 
   "listingPerformance": [
     { "title": "string", "views": number, "favorites": number, "orders": number, "revenue": number, "conversionRate": number }
   ],
+  "listingPrices": [
+    { "name": "string", "price": number }
+  ],
   "revenue": {
     "total": number or null,
     "orders": number or null,
@@ -77,7 +129,9 @@ Rules:
 - Numbers should be plain numbers (no currency symbols or % signs in the values)
 - Currency amounts in USD unless otherwise indicated
 - If the screenshot is not from an Etsy dashboard, return: { "error": "This does not appear to be an Etsy seller dashboard screenshot" }
+- If the image is TYPE 3 or TYPE 4, return the short mockup/design JSON shown above — do NOT include revenue, adsPerformance, traffic, or conversion fields
 - Be precise — do not guess or hallucinate values
-- This screenshot may show a scrolled view of a shop. Do not count the same listing twice. If you see partial views of listings at the top or bottom of the screenshot (cut off), do not count them as separate listings. Report only the complete, fully visible listings.`;
+- This screenshot may show a scrolled view of a shop. Do not count the same listing twice. If you see partial views of listings at the top or bottom of the screenshot (cut off), do not count them as separate listings. Report only the complete, fully visible listings.
+- Always include "imageType" in your response so downstream processing knows the image source type`;
 
 module.exports = { SCREENSHOT_ANALYSIS_PROMPT };

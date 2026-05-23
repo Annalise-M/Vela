@@ -427,7 +427,7 @@ router.get('/state', async (req, res) => {
       return res.status(400).json({ error: 'briefId query param is required' });
     }
     const rows = await getActionState(userId, briefId);
-    const completedActions = rows.map(r => r.action_key);
+    const completedActions = rows.filter(r => r.status === 'complete').map(r => r.action_key);
     res.json({ completedActions, actions: rows });
   } catch (err) {
     console.error('Action state error:', err);

@@ -135,6 +135,22 @@ Screenshots may show partial or cached states — shop memory
 reflects confirmed decisions. If screenshot data shows a listing
 as ON but memory shows it toggled off, flag this as a discrepancy
 requiring user confirmation. Do not assume the screenshot is correct.
+
+REVENUE SOURCING RULE:
+Confirmed revenue: ${shopData?.totalSales ? '$' + shopData.totalSales : '$0'}
+Confirmed orders: ${receipts?.length || 0}
+
+These values update ONLY from:
+  - TYPE 1 Etsy Stats or Orders screenshots where revenue appears
+    in a labeled revenue/earnings/orders field
+  - Etsy API data (shown in Shop API above)
+  - Explicit user confirmation in Ask Vela
+
+listingPrices values (prices shown next to product names in any
+image type) are listing metadata — they are NEVER revenue signals.
+A $34.99 figure next to "Wellness Foundations Bundle" is the listing
+price, not a sale. Do not surface listing prices as unverified
+revenue — they are known, expected values.
 `;
 
   // ══════════════════════════════════════════════
@@ -189,6 +205,20 @@ ground truth or memory, surface it. Where it appears to
 contradict ground truth or memory, flag the discrepancy —
 do not silently override confirmed state with screenshot
 inference.
+
+IMPORTANT: Screenshot data includes an "imageType" field.
+Only read performance data from TYPE_1 (Etsy Stats) images.
+TYPE_3 (mockup) and TYPE_4 (design tool) entries contain
+no performance data — use them for framing assessment only.
+If any screenshot lacks an imageType field, check its
+screenshotType description to determine if it is a stats
+dashboard or a mockup before using its data.
+
+"listingPrices" may appear from any image type — these are
+listing metadata (the price each product is listed at), NOT
+revenue. Use them for pricing context and conversion analysis
+(e.g. "at $34.99, this bundle may have a higher add-to-cart
+barrier") but never as revenue signals.
 
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
 ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
@@ -285,6 +315,10 @@ Review every section you wrote. For each check:
    Tier 1 completed actions?
 7. Have I treated ground truth and memory as authoritative,
    only using screenshots to surface new information on top?
+8. Have I confused a listingPrice with revenue? A dollar amount
+   from listingPrices is what the product costs — not a sale.
+   → Revenue only comes from TYPE 1 screenshots or Etsy API.
+   → listingPrices are metadata for pricing context only.
 
 If any answer is no, revise before outputting.
 `;
