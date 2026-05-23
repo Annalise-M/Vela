@@ -5,12 +5,19 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
-const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse } = require('../db/database');
+const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
 const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
 const router = express.Router();
+
+async function trackUsage(userId, callType, model, response) {
+  const usage = response?.usage;
+  if (!usage) return;
+  const cost = (usage.input_tokens / 1000000) * 3 + (usage.output_tokens / 1000000) * 15;
+  saveTokenUsage(userId, { callType, model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, estimatedCost: cost }).catch(() => {});
+}
 
 const BRIEF_TIMEOUT_MS = 8 * 60 * 1000; // 8 minutes (12+ screenshots + brief + validator)
 const DAILY_BRIEF_LIMIT = parseInt(process.env.DAILY_BRIEF_LIMIT, 10) || 15;
@@ -290,6 +297,7 @@ ${context}`;
       had_images: hasImages,
       image_count: images?.length || 0,
     });
+    trackUsage(userId, hasImages ? 'ask_with_images' : 'ask', 'claude-sonnet-4-6', response);
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
 
@@ -304,6 +312,7 @@ ${context}`;
           messages: [{ role: 'user', content: answer }],
         });
         console.log('[HAIKU TOKEN USAGE]', { call_type: 'image_memory_extraction', input_tokens: memoryExtract.usage?.input_tokens, output_tokens: memoryExtract.usage?.output_tokens });
+        trackUsage(userId, 'image_memory_extraction', 'claude-haiku-4-5-20251001', memoryExtract);
         const summary = memoryExtract.content[0]?.text?.trim();
         if (summary && summary.length < 300) {
           const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -354,6 +363,7 @@ COMPLETED: <comma-separated indices, or "none">`
           messages: [{ role: 'user', content: question }],
         });
         console.log('[HAIKU TOKEN USAGE]', { call_type: 'confirmation_extraction', input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
+        trackUsage(userId, 'confirmation_extraction', 'claude-haiku-4-5-20251001', extractRes);
         const extractText = extractRes.content[0]?.text?.trim() || '';
 
         let actionSummary;
@@ -471,9 +481,10 @@ router.post('/memory-append', express.json(), async (req, res) => {
 router.get('/debug/memory-stats', async (req, res) => {
   try {
     const userId = req.session.userId;
-    const [shopMemory, listingPulse] = await Promise.all([
+    const [shopMemory, listingPulse, tokenUsage] = await Promise.all([
       getShopMemory(userId),
       getListingPulse(userId),
+      getTokenUsageSummary(userId, 30),
     ]);
     const { query: dbQuery } = require('../db/postgres');
     const { rows: actionRows } = await dbQuery(
@@ -505,9 +516,43 @@ router.get('/debug/memory-stats', async (req, res) => {
       stats.warning = `shop_memory exceeds 800 word target (${words} words) — summarization recommended`;
     }
 
+    stats.token_usage_30d = tokenUsage;
+    const totalCost = tokenUsage.reduce((sum, r) => sum + parseFloat(r.total_cost || 0), 0);
+    stats.total_cost_30d = totalCost.toFixed(4) + ' USD';
+
     res.json(stats);
   } catch (err) {
     console.error('Debug memory stats error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// One-time manual trigger for memory compression
+router.post('/debug/compress-memory', async (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const before = await getShopMemory(userId);
+    const beforeWords = wordCount(before?.content || '');
+
+    if (beforeWords <= 900) {
+      return res.json({ triggered: false, before_words: beforeWords, reason: 'Under 900 word threshold' });
+    }
+
+    await compressShopMemory(userId);
+
+    const after = await getShopMemory(userId);
+    const afterWords = wordCount(after?.content || '');
+    const ratio = ((1 - afterWords / beforeWords) * 100).toFixed(1);
+
+    res.json({
+      triggered: true,
+      before_words: beforeWords,
+      after_words: afterWords,
+      compression_ratio: `${ratio}%`,
+      preview_last_200_chars: (after?.content || '').slice(-200),
+    });
+  } catch (err) {
+    console.error('Compress memory error:', err);
     res.status(500).json({ error: err.message });
   }
 });

@@ -1,3 +1,25 @@
+function formatListings(listings) {
+  if (!listings) return 'Listings: Not available.';
+
+  // Tiered format: { active: [...full], stable: [...compact] }
+  if (listings.active && listings.stable) {
+    const parts = ['LISTINGS (active — full detail):'];
+    if (listings.active.length > 0) {
+      parts.push(JSON.stringify(listings.active));
+    } else {
+      parts.push('  None currently flagged as active.');
+    }
+    if (listings.stable.length > 0) {
+      parts.push(`\nLISTINGS (stable — summary only):`);
+      parts.push(listings.stable.map(l => `  ${l.title} ($${l.price?.amount ? (l.price.amount / l.price.divisor).toFixed(2) : l.price}) — ${l.numFavorers} favs`).join('\n'));
+    }
+    return parts.join('\n');
+  }
+
+  // Flat array fallback
+  return `Listings: ${JSON.stringify(listings)}`;
+}
+
 function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, shopMemory }) {
   // Validate screenshot listing counts against ground truth
   if (screenshotAnalysis) {
@@ -102,7 +124,7 @@ If screenshot data appears to contradict ground truth,
 trust ground truth and note the discrepancy.
 
 Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
-Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
+${formatListings(listings)}
 Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 ${pulseSection}
 ${completedSection}

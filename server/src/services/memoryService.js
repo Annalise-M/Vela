@@ -1,5 +1,5 @@
 const Anthropic = require('@anthropic-ai/sdk');
-const { getShopMemory, saveShopMemory, getBriefs, getExperiments, getBriefCount } = require('../db/database');
+const { getShopMemory, saveShopMemory, getBriefs, getExperiments, getBriefCount, saveTokenUsage } = require('../db/database');
 const { findSimilarBriefs } = require('./embeddings');
 const { withRetry } = require('../utils/retry');
 
@@ -136,6 +136,7 @@ Output ONLY the updated memory document. No commentary, no markdown fences.`;
     .join('');
 
   await saveShopMemory(userId, updatedMemory, briefCount);
+  trackMemoryUsage(userId, 'memory_update', 'claude-sonnet-4-6', response);
 
   const words = wordCount(updatedMemory);
   console.log(`[memory] Shop memory updated for user ${userId} (Brief #${briefCount}, ${words} words)`);
@@ -185,7 +186,15 @@ Return compressed memory only. No preamble.`,
       input_tokens: response.usage?.input_tokens,
       output_tokens: response.usage?.output_tokens,
     });
+    trackMemoryUsage(userId, 'memory_compression', 'claude-haiku-4-5-20251001', response);
   }
+}
+
+function trackMemoryUsage(userId, callType, model, response) {
+  const usage = response?.usage;
+  if (!usage) return;
+  const cost = (usage.input_tokens / 1000000) * 3 + (usage.output_tokens / 1000000) * 15;
+  saveTokenUsage(userId, { callType, model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, estimatedCost: cost }).catch(() => {});
 }
 
 module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount };

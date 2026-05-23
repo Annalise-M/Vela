@@ -203,6 +203,22 @@ async function migrate() {
   await safeQuery('CREATE UNIQUE INDEX IF NOT EXISTS action_state_user_brief_key ON action_state(user_id, brief_id, action_key)');
   await safeQuery('CREATE INDEX IF NOT EXISTS idx_action_state_user_brief ON action_state(user_id, brief_id)');
 
+  // --- Token usage tracking (per-user cost tracking) ---
+  await query(`
+    CREATE TABLE IF NOT EXISTS token_usage (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id),
+      call_type TEXT NOT NULL,
+      model TEXT NOT NULL,
+      input_tokens INTEGER DEFAULT 0,
+      output_tokens INTEGER DEFAULT 0,
+      estimated_cost NUMERIC(8,6) DEFAULT 0,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_token_usage_user ON token_usage(user_id)');
+  await safeQuery('CREATE INDEX IF NOT EXISTS idx_token_usage_created ON token_usage(user_id, created_at)');
+
   console.log('Database ready');
 }
 

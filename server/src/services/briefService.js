@@ -2,7 +2,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken, getUserShopId } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState, getShopMemory } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState, getShopMemory, saveTokenUsage } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
 const { buildMemoryContext, updateShopMemory } = require('./memoryService');
@@ -13,16 +13,31 @@ const client = new Anthropic();
 function logTokenUsage(label, response, extra = {}) {
   const usage = response.usage;
   if (!usage) return;
+  const cost = (usage.input_tokens / 1000000) * 3 + (usage.output_tokens / 1000000) * 15;
   console.log(`[${label} TOKEN USAGE]`, {
     input_tokens: usage.input_tokens,
     output_tokens: usage.output_tokens,
     total_tokens: usage.input_tokens + usage.output_tokens,
-    estimated_cost: (
-      (usage.input_tokens / 1000000) * 3 +
-      (usage.output_tokens / 1000000) * 15
-    ).toFixed(4) + ' USD',
+    estimated_cost: cost.toFixed(4) + ' USD',
     ...extra,
   });
+  return { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cost };
+}
+
+async function trackTokenUsage(userId, callType, model, response) {
+  const usage = response.usage;
+  if (!usage) return;
+  const cost = (usage.input_tokens / 1000000) * 3 + (usage.output_tokens / 1000000) * 15;
+  try {
+    await saveTokenUsage(userId, {
+      callType, model,
+      inputTokens: usage.input_tokens,
+      outputTokens: usage.output_tokens,
+      estimatedCost: cost,
+    });
+  } catch (err) {
+    console.error('[token tracking] Save error (non-fatal):', err.message);
+  }
 }
 
 async function generateBrief({ userId, screenshotAnalysis }) {
@@ -99,6 +114,39 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     console.error('[brief] Completed actions query error (non-fatal):', err.message);
   }
 
+  // Tier listings by activity level for token efficiency
+  let tieredListings = null;
+  if (listings) {
+    const pulseByName = {};
+    for (const lp of listingPulse) {
+      pulseByName[lp.name.toLowerCase()] = lp;
+    }
+    const recentExpListings = new Set(
+      experiments
+        .filter(e => e.date && (Date.now() - new Date(e.date).getTime()) / 86400000 < 30)
+        .map(e => e.listing?.toLowerCase())
+        .filter(Boolean)
+    );
+
+    const active = [];
+    const stable = [];
+    for (const l of listings) {
+      const titleLower = l.title.toLowerCase();
+      const pulse = pulseByName[titleLower] || pulseByName[l.title];
+      const hasExperiment = recentExpListings.has(titleLower);
+      const hasPulse = pulse?.signal === 'strong' || pulse?.signal === 'pause';
+      const hasTrend = pulse?.trend === 'up' || pulse?.trend === 'down';
+      const isActive = hasPulse || hasTrend || hasExperiment || l.numFavorers > 5;
+
+      if (isActive) {
+        active.push(l);
+      } else {
+        stable.push({ title: l.title, price: l.price, numFavorers: l.numFavorers });
+      }
+    }
+    tieredListings = { active, stable };
+  }
+
   // Build dynamic constraints from DB for hard rules + validation
   const recentSwaps = experiments
     .filter(e => e.type === 'hero_swap' && e.date && (Date.now() - new Date(e.date).getTime()) / 86400000 < 14)
@@ -108,7 +156,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
 
   const prompt = buildDailyBriefPrompt({
     shopData,
-    listings,
+    listings: tieredListings || listings,
     receipts,
     screenshotAnalysis,
     previousBriefs: recentBriefs.map(b => ({
@@ -130,6 +178,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
   }));
 
   logTokenUsage('BRIEF', response);
+  trackTokenUsage(userId, 'brief', 'claude-sonnet-4-6', response);
 
   let markdown = response.content
     .filter(block => block.type === 'text')
@@ -209,6 +258,8 @@ async function extractAndEmbedInsights(userId, brief) {
     }],
   }));
 
+  trackTokenUsage(userId, 'insight_extraction', 'claude-sonnet-4-6', insightResponse);
+
   const keyInsights = insightResponse.content
     .filter(block => block.type === 'text')
     .map(block => block.text)
@@ -254,12 +305,13 @@ async function updateTrackingFromBrief({ userId, screenshotAnalysis, shopData, r
 
   await updateShopPulse(userId, pulseUpdate);
 
-  const ctrPattern = /['"']?([^'"]+?)['"']?\s*[-—]\s*([\d.]+)%\s*CTR/gi;
+  // Only match quoted listing names: "Listing Name" — X% CTR
+  const ctrPattern = /[""\u201c\u201d]([^""\u201c\u201d]{4,60})[""\u201c\u201d]\s*[-\u2014]\s*([\d.]+)%\s*CTR/gi;
   let match;
   while ((match = ctrPattern.exec(brief.markdown)) !== null) {
     const name = match[1].trim();
     const ctr = parseFloat(match[2]);
-    if (!isNaN(ctr) && name.length > 3) {
+    if (!isNaN(ctr) && !name.includes('\n')) {
       const signal = ctr >= 1.5 ? 'strong' : ctr >= 0.5 ? 'watch' : 'pause';
       await upsertListingPulse(userId, name, ctr, signal);
     }

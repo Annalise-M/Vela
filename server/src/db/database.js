@@ -242,6 +242,26 @@ async function deleteActionComplete(userId, briefId, key) {
   );
 }
 
+// --- Token usage tracking ---
+async function saveTokenUsage(userId, { callType, model, inputTokens, outputTokens, estimatedCost }) {
+  await query(`INSERT INTO token_usage (user_id, call_type, model, input_tokens, output_tokens, estimated_cost)
+    VALUES ($1, $2, $3, $4, $5, $6)`,
+    [userId, callType, model, inputTokens || 0, outputTokens || 0, estimatedCost || 0]
+  );
+}
+
+async function getTokenUsageSummary(userId, days = 30) {
+  const { rows } = await query(`
+    SELECT call_type, COUNT(*) AS calls,
+      SUM(input_tokens) AS total_input, SUM(output_tokens) AS total_output,
+      SUM(estimated_cost) AS total_cost
+    FROM token_usage WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 day' * $2
+    GROUP BY call_type ORDER BY total_cost DESC`,
+    [userId, days]
+  );
+  return rows;
+}
+
 // --- OAuth state ---
 async function saveOAuthState(state, verifier, expiresAt, userId) {
   await query('DELETE FROM oauth_state WHERE expires_at < NOW()');
@@ -287,4 +307,5 @@ module.exports = {
   getShopMemory, saveShopMemory, appendShopMemory,
   getActionState, saveActionComplete, deleteActionComplete,
   saveOAuthState, getOAuthState, deleteOAuthState,
+  saveTokenUsage, getTokenUsageSummary,
 };
