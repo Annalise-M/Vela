@@ -75,6 +75,10 @@
   letter-spacing: 0.03em;
 }
 
+.dismissed {
+  opacity: 0.5;
+}
+
 .backBtn {
   font-family: var(--font-ui);
   font-size: 0.8125rem;

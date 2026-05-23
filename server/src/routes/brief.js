@@ -5,7 +5,7 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
-const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
+const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
 const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
@@ -191,10 +191,21 @@ router.get('/progress/:jobId', (req, res) => {
 
 router.get('/history', async (req, res) => {
   try {
-    const history = await getBriefHistory(req.session.userId);
+    const includeDismissed = req.query.includeDismissed === 'true';
+    const history = await getBriefHistory(req.session.userId, { includeDismissed });
     res.json(history);
   } catch (err) {
     console.error('Brief history error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/:id/dismiss', async (req, res) => {
+  try {
+    await dismissBrief(req.session.userId, req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Dismiss brief error:', err);
     res.status(500).json({ error: err.message });
   }
 });

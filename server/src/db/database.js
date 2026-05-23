@@ -156,10 +156,13 @@ async function getLastBriefExtracted(userId) {
   return rows[0]?.raw_extracted || null;
 }
 
-async function getBriefs(userId, { limit, excludeToday } = {}) {
+async function getBriefs(userId, { limit, excludeToday, includeDismissed } = {}) {
   let sql = 'SELECT * FROM briefs WHERE user_id = $1';
   const params = [userId];
   let paramIdx = 2;
+  if (!includeDismissed) {
+    sql += ' AND (dismissed IS NULL OR dismissed = FALSE)';
+  }
   if (excludeToday) {
     sql += ` AND date < $${paramIdx++}`;
     params.push(new Date().toISOString().split('T')[0] + 'T00:00:00.000Z');
@@ -171,6 +174,13 @@ async function getBriefs(userId, { limit, excludeToday } = {}) {
   }
   const { rows } = await query(sql, params);
   return rows;
+}
+
+async function dismissBrief(userId, briefId) {
+  await query(
+    'UPDATE briefs SET dismissed = TRUE WHERE id = $1 AND user_id = $2',
+    [briefId, userId]
+  );
 }
 
 async function getAllBriefEmbeddings(userId) {
@@ -319,7 +329,7 @@ module.exports = {
   getListingPulseHistory, getListingExperiments,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
-  saveBrief, getBriefs, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
+  saveBrief, getBriefs, dismissBrief, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
   getShopMemory, saveShopMemory, appendShopMemory,
   getActionState, saveActionComplete, deleteActionComplete,
   saveOAuthState, getOAuthState, deleteOAuthState,

@@ -324,8 +324,8 @@ async function updateTrackingFromBrief({ userId, screenshotAnalysis, shopData, r
   if (shopData?.reviewCount > 0) await achieveMilestone(userId, 'first_review');
 }
 
-async function getBriefHistory(userId) {
-  const briefs = await getBriefs(userId);
+async function getBriefHistory(userId, { includeDismissed } = {}) {
+  const briefs = await getBriefs(userId, { includeDismissed });
   return briefs.map(b => ({
     ...b,
     dataSources: b.data_sources || {},

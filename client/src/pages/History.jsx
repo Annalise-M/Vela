@@ -9,7 +9,7 @@ function History() {
   const [expanded, setExpanded] = useState(null);
 
   useEffect(() => {
-    apiFetch(`${API}/brief/history`)
+    apiFetch(`${API}/brief/history?includeDismissed=true`)
       .then(res => res.json())
       .then(setBriefs)
       .catch(() => setBriefs([]))
@@ -42,7 +42,7 @@ function History() {
       ) : (
         <ul className={styles.list} role="list">
           {briefs.map(b => (
-            <li key={b.id} className={styles.item} onClick={() => setExpanded(b)} onKeyDown={e => e.key === 'Enter' && setExpanded(b)} tabIndex={0} role="button" aria-label={`View brief: ${b.headline}`}>
+            <li key={b.id} className={`${styles.item} ${b.dismissed ? styles.dismissed : ''}`} onClick={() => setExpanded(b)} onKeyDown={e => e.key === 'Enter' && setExpanded(b)} tabIndex={0} role="button" aria-label={`View brief: ${b.headline}`}>
               <span className={styles.itemDate}>
                 {new Date(b.date).toLocaleDateString('en-US', {
                   weekday: 'short', month: 'short', day: 'numeric',

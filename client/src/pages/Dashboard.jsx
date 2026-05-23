@@ -280,7 +280,11 @@ function Dashboard() {
       <section ref={briefRef} aria-label="Today's brief">
         {brief ? (
           <>
-            <BriefCard brief={brief} onDismiss={() => setBrief(null)} />
+            <BriefCard brief={brief} onDismiss={() => {
+              const briefId = brief.id;
+              setBrief(null);
+              apiFetch(`${API}/brief/${briefId}/dismiss`, { method: 'PATCH' }).catch(() => {});
+            }} />
             <Link to="/history" className={styles.historyLink}>View all briefs &rarr;</Link>
           </>
         ) : !generating && (
