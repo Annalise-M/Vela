@@ -5,8 +5,8 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
-const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete } = require('../db/database');
-const { buildMemoryContext } = require('../services/memoryService');
+const { getBriefs, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse } = require('../db/database');
+const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
@@ -279,10 +279,17 @@ ${context}`;
 
     const response = await withRetry(() => ai.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1024,
+      max_tokens: 2048,
       system: systemPrompt,
       messages,
     }));
+
+    console.log('[ASK TOKEN USAGE]', {
+      input_tokens: response.usage?.input_tokens,
+      output_tokens: response.usage?.output_tokens,
+      had_images: hasImages,
+      image_count: images?.length || 0,
+    });
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
 
@@ -296,12 +303,15 @@ ${context}`;
           system: 'Summarize Vela\'s image analysis into a single shop memory line (under 100 chars). Focus on: which listing, framing style, and key observation. Output ONLY the summary, nothing else.',
           messages: [{ role: 'user', content: answer }],
         });
+        console.log('[HAIKU TOKEN USAGE]', { call_type: 'image_memory_extraction', input_tokens: memoryExtract.usage?.input_tokens, output_tokens: memoryExtract.usage?.output_tokens });
         const summary = memoryExtract.content[0]?.text?.trim();
         if (summary && summary.length < 300) {
           const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
           const memoryLine = `[${today}] Hero image review: ${summary}`;
           await appendShopMemory(userId, memoryLine);
           imageMemoryWritten = true;
+          // Check if memory needs compression after append
+          compressShopMemory(userId).catch(() => {});
         }
       } catch (err) {
         console.error('[memory] Image memory extraction error (non-fatal):', err.message);
@@ -343,6 +353,7 @@ COMPLETED: <comma-separated indices, or "none">`
           system: extractPrompt,
           messages: [{ role: 'user', content: question }],
         });
+        console.log('[HAIKU TOKEN USAGE]', { call_type: 'confirmation_extraction', input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
         const extractText = extractRes.content[0]?.text?.trim() || '';
 
         let actionSummary;
@@ -370,6 +381,8 @@ COMPLETED: <comma-separated indices, or "none">`
           await appendShopMemory(userId, memoryLine);
           memoryUpdated = true;
           console.log(`[memory] Appended confirmation: ${memoryLine}`);
+          // Check if memory needs compression after append
+          compressShopMemory(userId).catch(() => {});
         }
 
         // Write completed actions to action_state DB
@@ -451,6 +464,51 @@ router.post('/memory-append', express.json(), async (req, res) => {
   } catch (err) {
     console.error('Memory append error:', err);
     res.status(500).json({ error: 'Failed to append to memory' });
+  }
+});
+
+// Debug endpoint — memory and token stats
+router.get('/debug/memory-stats', async (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const [shopMemory, listingPulse] = await Promise.all([
+      getShopMemory(userId),
+      getListingPulse(userId),
+    ]);
+    const { query: dbQuery } = require('../db/postgres');
+    const { rows: actionRows } = await dbQuery(
+      'SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = \'complete\') AS complete FROM action_state WHERE user_id = $1',
+      [userId]
+    );
+    const { rows: briefRows } = await dbQuery(
+      'SELECT COUNT(*) AS count FROM briefs WHERE user_id = $1',
+      [userId]
+    );
+
+    const content = shopMemory?.content || '';
+    const words = wordCount(content);
+    const chars = content.length;
+    const estimatedTokens = Math.ceil(chars / 4);
+
+    const stats = {
+      shop_memory_chars: chars,
+      shop_memory_words: words,
+      shop_memory_estimated_tokens: estimatedTokens,
+      shop_memory_preview_last_500_chars: content.slice(-500),
+      action_state_count_total: parseInt(actionRows[0]?.total || 0),
+      action_state_count_complete: parseInt(actionRows[0]?.complete || 0),
+      listing_pulse_entries: listingPulse.length,
+      total_briefs: parseInt(briefRows[0]?.count || 0),
+    };
+
+    if (words > 800) {
+      stats.warning = `shop_memory exceeds 800 word target (${words} words) — summarization recommended`;
+    }
+
+    res.json(stats);
+  } catch (err) {
+    console.error('Debug memory stats error:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 

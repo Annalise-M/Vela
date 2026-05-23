@@ -1,4 +1,4 @@
-function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions }) {
+function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, shopMemory }) {
   // Validate screenshot listing counts against ground truth
   if (screenshotAnalysis) {
     const groundTruthCount = shopData?.activeListings || listings?.length || null;
@@ -57,7 +57,7 @@ PAUSE THRESHOLDS: Need 150+ ad impressions before recommending pausing a listing
   If a listing has fewer than 150 impressions, say "monitor — insufficient data" instead.
 `;
 
-  // ─── CONTEXT ───
+  // ─── SHOP CONTEXT ───
   const contextParts = [];
   if (daysSinceLaunch != null) contextParts.push(`Day ${daysSinceLaunch} post-launch`);
   if (stage !== 'unknown') contextParts.push(`Stage: ${stage}`);
@@ -70,16 +70,79 @@ ${contextParts.join('. ')}.
 ${userNotes ? `Seller notes: ${userNotes}` : ''}
 `;
 
-  // ─── LISTING PULSE (from tracking DB) ───
+  // ══════════════════════════════════════════════
+  // TIER 1 — GROUND TRUTH (highest authority)
+  // ══════════════════════════════════════════════
+
+  // Completed actions
+  let completedSection = '';
+  if (completedActions?.length > 0) {
+    completedSection = `
+COMPLETED ACTIONS (do not re-surface as open items):
+${completedActions.map(a => `  - ${a}`).join('\n')}`;
+  }
+
+  // Listing pulse from tracking DB
   let pulseSection = '';
   if (listingPulse?.length > 0) {
     const pulseLines = listingPulse.map(l =>
       `  ${l.name}: ${l.ctr}% CTR [${l.signal}] trend: ${l.trend}`
     );
-    pulseSection = `\nListing pulse (tracked over time):\n${pulseLines.join('\n')}`;
+    pulseSection = `
+LISTING PERFORMANCE (tracked over time — authoritative CTR data):
+${pulseLines.join('\n')}`;
   }
 
-  // ─── DETECTED CHANGES ───
+  const TIER_1 = `
+## TIER 1 — GROUND TRUTH (highest authority)
+
+These are confirmed facts. Treat them as authoritative.
+Do not re-derive or contradict these from screenshot data.
+If screenshot data appears to contradict ground truth,
+trust ground truth and note the discrepancy.
+
+Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
+Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
+Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
+${pulseSection}
+${completedSection}
+
+Ad status for each listing is confirmed in shop memory below.
+Read ad status from shop memory, not from screenshot inference.
+Screenshots may show partial or cached states — shop memory
+reflects confirmed decisions. If screenshot data shows a listing
+as ON but memory shows it toggled off, flag this as a discrepancy
+requiring user confirmation. Do not assume the screenshot is correct.
+`;
+
+  // ══════════════════════════════════════════════
+  // TIER 2 — ACCUMULATED UNDERSTANDING
+  // ══════════════════════════════════════════════
+
+  const TIER_2 = `
+## TIER 2 — ACCUMULATED UNDERSTANDING (second authority)
+
+This is Vela's synthesized understanding of the shop built
+across all sessions. Use this to inform recommendations —
+do not repeat what memory already knows, build on it.
+
+${shopMemory || 'No shop memory yet — this is the first brief.'}
+
+HERO IMAGE ASSESSMENTS FROM MEMORY:
+Any lines in shop memory containing framing assessments,
+CTR risk ratings, or hero image analysis are directly
+applicable when making swap recommendations. Apply these
+specifically — do not give generic swap advice when a
+specific framing diagnosis exists in memory for that listing.
+
+${memoryContext || ''}
+`;
+
+  // ══════════════════════════════════════════════
+  // TIER 3 — NEW DATA (lowest authority)
+  // ══════════════════════════════════════════════
+
+  // Detected changes
   const detectedChanges = screenshotAnalysis?.detectedChanges || [];
   const manualChanges = screenshotAnalysis?.manualChanges || '';
 
@@ -93,25 +156,53 @@ ${userNotes ? `Seller notes: ${userNotes}` : ''}
     changesSection += `\nCHANGES REPORTED BY SHOP OWNER:\n${manualChanges}\n\nAcknowledge these changes in the brief. If they represent experiments, reference the expected observation window.\n`;
   }
 
-  // ─── COMPLETED ACTIONS ───
-  let completedSection = '';
-  if (completedActions?.length > 0) {
-    completedSection = `\nACTIONS ALREADY COMPLETED (do NOT re-recommend these — they are done):\n${completedActions.map(a => `- ${a}`).join('\n')}\n`;
-  }
+  const TIER_3 = `
+## TIER 3 — NEW DATA (today's screenshots — lowest authority)
 
-  // ─── DATA ───
-  const DATA = `
-## TODAY'S DATA
-Shop API: ${shopData ? JSON.stringify(shopData) : 'Not connected.'}
-Listings: ${listings ? JSON.stringify(listings) : 'Not available.'}
-Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
+This is today's performance data from screenshots.
+Use it to update your understanding of numbers, trends,
+and current state. Where it confirms ground truth, note
+the confirmation. Where it shows new information not in
+ground truth or memory, surface it. Where it appears to
+contradict ground truth or memory, flag the discrepancy —
+do not silently override confirmed state with screenshot
+inference.
+
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
 ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
-${pulseSection}
 ${changesSection}
-${completedSection}
-${memoryContext || ''}
+`;
+
+  // ─── LISTING RECOMMENDATION APPROACH ───
+  const LISTING_APPROACH = `
+## LISTING RECOMMENDATIONS — REQUIRED APPROACH
+
+For each listing you recommend action on:
+
+1. Check shop memory for any existing framing assessment
+   or CTR risk rating for that listing
+2. If a framing assessment exists in memory, cite it
+   explicitly and build on it:
+   "Per hero image analysis: [assessment] — recommended
+   direction: [specific outcome-led reframe based on
+   that listing's pain point]"
+3. If no assessment exists in memory, note that a hero
+   image review is needed before swap direction can
+   be confirmed
+4. Never give generic swap advice ("lead with outcome
+   not features") when a specific diagnosis exists in
+   memory for that listing — be specific to the listing's
+   actual pain point and buyer
+
+Example of WRONG (generic):
+"Apply outcome-forward framing to Cycle Tracker"
+
+Example of RIGHT (memory-informed):
+"Cycle Tracker hero image assessment (May 22): Generic
+period tracker framing — misses the PCOS-specific
+experience. Swap direction: Lead with the irregular
+cycle reality, not generic 'Know Your Body' messaging"
 `;
 
   // ─── BRIEF INSTRUCTIONS ───
@@ -138,10 +229,14 @@ Bullet list. One metric per bullet, short. Do NOT cram multiple listings into on
 - Specific and doable in one sitting
 - Tied to actual data
 - Compliant with ALL hard rules above
+- NOT a repeat of any completed action from Tier 1
 
 ### 6. PATTERNS & MEMORY
-Reference the shop memory. Note emerging patterns, trajectory changes, seasonal flags.
+Reference accumulated understanding from shop memory.
+Note emerging patterns, trajectory changes, seasonal flags.
 Call out what's improving or declining compared to previous sessions.
+This section should demonstrate compounding knowledge — not just
+restate what screenshots showed.
 
 Keep under 800 words total. Every claim must reference actual data. Never make up numbers.
 `;
@@ -150,23 +245,35 @@ Keep under 800 words total. Every claim must reference actual data. Never make u
   const swapNames = recentSwaps?.length > 0 ? recentSwaps.join(' or ') : 'none currently';
 
   const FINAL_CHECK = `
-## FINAL CHECK — READ BEFORE OUTPUTTING
+## BEFORE WRITING THE BRIEF — VERIFY
 
-Review every action item you wrote. For each one:
+Review every section you wrote. For each check:
+
 1. Does it suggest per-listing budget control (allocate, reallocate, increase bid, move spend)?
    → Rewrite: use "toggle off" language only. Do not name a destination listing for budget.
 2. Does it recommend a hero swap on ${swapNames}?
    → Remove or redirect to a listing that hasn't been swapped recently.
 3. Does it recommend pausing a listing with fewer than 150 ad impressions?
    → Change to "monitor — insufficient data" language.
+4. Have I read ad status from shop memory / ground truth,
+   not inferred it from screenshots?
+5. For every listing I recommend a hero swap on, have I cited
+   the specific framing assessment from shop memory if one exists?
+6. Have I avoided re-surfacing any action that appears in
+   Tier 1 completed actions?
+7. Have I treated ground truth and memory as authoritative,
+   only using screenshots to surface new information on top?
 
-Only output after all checks pass.
+If any answer is no, revise before outputting.
 `;
 
   return `You are Vela, an AI shop intelligence agent for Etsy sellers.
 ${HARD_RULES}
 ${SHOP_CONTEXT}
-${DATA}
+${TIER_1}
+${TIER_2}
+${LISTING_APPROACH}
+${TIER_3}
 ${INSTRUCTIONS}
 ${FINAL_CHECK}`;
 }

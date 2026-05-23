@@ -2,12 +2,28 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken, getUserShopId } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState, getShopMemory } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
 const { buildMemoryContext, updateShopMemory } = require('./memoryService');
+const { query } = require('../db/postgres');
 
 const client = new Anthropic();
+
+function logTokenUsage(label, response, extra = {}) {
+  const usage = response.usage;
+  if (!usage) return;
+  console.log(`[${label} TOKEN USAGE]`, {
+    input_tokens: usage.input_tokens,
+    output_tokens: usage.output_tokens,
+    total_tokens: usage.input_tokens + usage.output_tokens,
+    estimated_cost: (
+      (usage.input_tokens / 1000000) * 3 +
+      (usage.output_tokens / 1000000) * 15
+    ).toFixed(4) + ' USD',
+    ...extra,
+  });
+}
 
 async function generateBrief({ userId, screenshotAnalysis }) {
   let shopData = null;
@@ -59,20 +75,28 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     }
   }
 
-  const [settings, recentBriefs, memoryContext, experiments, listingPulse] = await Promise.all([
+  const [settings, recentBriefs, memoryContext, experiments, listingPulse, shopMemoryRow] = await Promise.all([
     getSettings(userId),
     getBriefs(userId, { limit: 3 }),
-    buildMemoryContext(userId),
+    // Exclude shop memory from memoryContext — it's injected separately in Tier 2
+    buildMemoryContext(userId, { excludeShopMemory: true }),
     getExperiments(userId),
     getListingPulse(userId),
+    getShopMemory(userId),
   ]);
 
-  // Fetch completed actions from most recent brief so they aren't re-recommended
+  // Fetch completed actions from last 7 days (older ones are in shop_memory)
   let completedActions = [];
-  if (recentBriefs.length > 0) {
-    const lastBriefId = recentBriefs[0].id;
-    const actionRows = await getActionState(userId, lastBriefId);
-    completedActions = actionRows.map(r => r.action_text).filter(Boolean);
+  try {
+    const { rows } = await query(
+      `SELECT action_text FROM action_state
+       WHERE user_id = $1 AND status = 'complete'
+       AND confirmed_at >= NOW() - INTERVAL '7 days'`,
+      [userId]
+    );
+    completedActions = rows.map(r => r.action_text).filter(Boolean);
+  } catch (err) {
+    console.error('[brief] Completed actions query error (non-fatal):', err.message);
   }
 
   // Build dynamic constraints from DB for hard rules + validation
@@ -96,6 +120,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     recentSwaps: uniqueRecentSwaps,
     listingPulse,
     completedActions,
+    shopMemory: shopMemoryRow?.content || null,
   });
 
   const response = await withRetry(() => client.messages.create({
@@ -103,6 +128,8 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     max_tokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   }));
+
+  logTokenUsage('BRIEF', response);
 
   let markdown = response.content
     .filter(block => block.type === 'text')
@@ -139,7 +166,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
 
   await saveBrief(userId, brief);
 
-  // Async post-processing: insights, memory, tracking
+  // Async post-processing: insights, memory, tracking, cleanup
   extractAndEmbedInsights(userId, brief).catch(err =>
     console.error('Embedding error (non-fatal):', err.message)
   );
@@ -152,7 +179,24 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     console.error('Tracking update error (non-fatal):', err.message)
   );
 
+  // Prune old completed actions (>30 days — already absorbed into shop_memory)
+  pruneOldActions(userId).catch(err =>
+    console.error('Action pruning error (non-fatal):', err.message)
+  );
+
   return brief;
+}
+
+async function pruneOldActions(userId) {
+  const { rowCount } = await query(
+    `DELETE FROM action_state
+     WHERE user_id = $1 AND status = 'complete'
+     AND confirmed_at < NOW() - INTERVAL '30 days'`,
+    [userId]
+  );
+  if (rowCount > 0) {
+    console.log(`[actions] Pruned ${rowCount} old completed action(s)`);
+  }
 }
 
 async function extractAndEmbedInsights(userId, brief) {

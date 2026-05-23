@@ -5,7 +5,16 @@ const { withRetry } = require('../utils/retry');
 
 const client = new Anthropic();
 
-async function buildMemoryContext(userId) {
+const MEMORY_WORD_LIMIT = 800;
+const MEMORY_COMPRESS_THRESHOLD = 900;
+
+function wordCount(text) {
+  if (!text) return 0;
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
+// Build memory context for brief generation — deduped against shop_memory
+async function buildMemoryContext(userId, { excludeShopMemory = false } = {}) {
   const [memory, recentBriefs, experiments, briefCount] = await Promise.all([
     getShopMemory(userId),
     getBriefs(userId, { limit: 3 }),
@@ -14,25 +23,18 @@ async function buildMemoryContext(userId) {
   ]);
 
   const sections = [];
+  const memoryText = memory?.content || '';
 
-  // 1. Shop memory — the cumulative understanding
-  if (memory?.content) {
-    sections.push(`## SHOP MEMORY\n${memory.content}`);
-  } else if (briefCount === 0) {
-    sections.push('## SHOP MEMORY\nNo memory yet — this is the first brief. Establish baselines for future comparison.');
+  // 1. Shop memory — only if not excluded (brief prompt injects it separately in Tier 2)
+  if (!excludeShopMemory) {
+    if (memoryText) {
+      sections.push(`## SHOP MEMORY\n${memoryText}`);
+    } else if (briefCount === 0) {
+      sections.push('## SHOP MEMORY\nNo memory yet — this is the first brief. Establish baselines for future comparison.');
+    }
   }
 
-  // 2. Recent briefs — what happened in the last few sessions
-  if (recentBriefs.length > 0) {
-    const recentLines = recentBriefs.map(b => {
-      const dateStr = new Date(b.date).toLocaleDateString();
-      const insights = b.key_insights || b.headline || 'No insights extracted';
-      return `[${dateStr}] ${insights}`;
-    });
-    sections.push(`## RECENT BRIEFS\n${recentLines.join('\n\n')}`);
-  }
-
-  // 3. Active experiments — what's running and pending
+  // 2. Active experiments — what's running and pending
   const activeExperiments = experiments.filter(e => !e.confirmed);
   if (activeExperiments.length > 0) {
     const expLines = activeExperiments.slice(0, 10).map(e => {
@@ -43,7 +45,8 @@ async function buildMemoryContext(userId) {
     sections.push(`## ACTIVE EXPERIMENTS\n${expLines.join('\n')}`);
   }
 
-  // 4. Semantic search — relevant historical briefs (beyond the recent 3)
+  // 3. Semantic search — relevant historical briefs (beyond the recent 3)
+  //    Only include if they add info not already in shop_memory
   if (briefCount > 3) {
     try {
       const recentIds = new Set(recentBriefs.map(b => b.id));
@@ -54,7 +57,15 @@ async function buildMemoryContext(userId) {
 
       if (queryText) {
         const similar = await findSimilarBriefs(userId, queryText, 3);
-        const historical = similar.filter(b => !recentIds.has(b.id));
+        const historical = similar.filter(b => {
+          if (recentIds.has(b.id)) return false;
+          // Skip if key_insights content is already in shop_memory
+          if (memoryText && b.key_insights) {
+            const keywords = b.key_insights.split(/\s+/).slice(0, 8).join(' ').toLowerCase();
+            if (memoryText.toLowerCase().includes(keywords.slice(0, 40))) return false;
+          }
+          return true;
+        });
         if (historical.length > 0) {
           const histLines = historical.map(b => {
             const dateStr = new Date(b.date).toLocaleDateString();
@@ -69,7 +80,7 @@ async function buildMemoryContext(userId) {
   }
 
   if (sections.length === 0) {
-    return '\n\n## MEMORY\nNo historical context available yet. Establish baselines for future comparison.';
+    return excludeShopMemory ? '' : '\n\n## MEMORY\nNo historical context available yet. Establish baselines for future comparison.';
   }
 
   return '\n\n' + sections.join('\n\n') + '\n\nReference this history where relevant. Note patterns. Call out improving or declining trends.';
@@ -107,7 +118,7 @@ UPDATE THE MEMORY DOCUMENT. Rules:
 - Add new experiments and update existing ones with results
 - Track patterns and observations that compound over time
 - Note what's changed since the last update
-- Keep the document under 1000 words — be dense and specific, not verbose
+- Keep the document under ${MEMORY_WORD_LIMIT} words — be dense and specific, not verbose
 - Start with the shop name, "Last updated: [today's date] (Brief #${briefCount})"
 - Every claim must come from actual brief data or existing memory — never fabricate
 
@@ -125,7 +136,56 @@ Output ONLY the updated memory document. No commentary, no markdown fences.`;
     .join('');
 
   await saveShopMemory(userId, updatedMemory, briefCount);
-  console.log(`[memory] Shop memory updated for user ${userId} (Brief #${briefCount})`);
+
+  const words = wordCount(updatedMemory);
+  console.log(`[memory] Shop memory updated for user ${userId} (Brief #${briefCount}, ${words} words)`);
+
+  // Check if compression is needed after the full rewrite
+  if (words > MEMORY_COMPRESS_THRESHOLD) {
+    await compressShopMemory(userId);
+  }
 }
 
-module.exports = { buildMemoryContext, updateShopMemory };
+// Compress shop memory when it exceeds the threshold
+async function compressShopMemory(userId) {
+  const memory = await getShopMemory(userId);
+  if (!memory?.content) return;
+
+  const beforeWords = wordCount(memory.content);
+  if (beforeWords <= MEMORY_COMPRESS_THRESHOLD) return;
+
+  console.log(`[memory] Compressing: ${beforeWords} words exceeds ${MEMORY_COMPRESS_THRESHOLD} threshold`);
+
+  const response = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 2048,
+    system: `Compress this shop memory to under ${MEMORY_WORD_LIMIT} words. Preserve:
+- All confirmed facts (swap dates, CTR readings, ad status decisions, hero image assessments)
+- All pattern observations with dates
+- All listing-specific framing assessments
+- The shop stage and milestone context
+
+Remove:
+- Redundant restatements of the same fact
+- Superseded assessments (if a newer CTR read exists, drop the older one)
+- Generic advice that isn't listing-specific
+
+Return compressed memory only. No preamble.`,
+    messages: [{ role: 'user', content: memory.content }],
+  });
+
+  const compressed = response.content[0]?.text?.trim();
+  if (compressed) {
+    const afterWords = wordCount(compressed);
+    await saveShopMemory(userId, compressed, memory.brief_count || 0);
+    console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words`);
+
+    console.log('[HAIKU TOKEN USAGE]', {
+      call_type: 'memory_compression',
+      input_tokens: response.usage?.input_tokens,
+      output_tokens: response.usage?.output_tokens,
+    });
+  }
+}
+
+module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount };
