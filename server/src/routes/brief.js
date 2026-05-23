@@ -35,6 +35,7 @@ const upload = multer({
 });
 
 router.post('/generate', upload.array('screenshots', 50), async (req, res) => {
+  console.log('[BRIEF REQUEST RECEIVED]', new Date().toISOString());
   const jobId = `job_${Date.now()}`;
   const userId = req.session.userId;
 
