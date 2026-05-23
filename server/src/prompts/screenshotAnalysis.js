@@ -48,6 +48,41 @@ AD_SPEND (performance data — TYPE 1 ONLY):
 
 If a dollar amount's context is ambiguous, classify it as LISTING_PRICE (metadata), never as revenue.
 
+ETSY ADS DASHBOARD — UI PATTERNS TO RECOGNIZE:
+
+The Ads dashboard has two display modes:
+
+MODE 1 — Active listings only:
+  Filter shows 'Active' — only advertised listings appear.
+  All toggles show as ON (blue/filled with checkmark).
+
+MODE 2 — All listings:
+  Filter shows 'Show X listings' or 'All' — both advertised
+  and non-advertised listings appear in the same table.
+
+  In this mode, distinguish by toggle appearance:
+  - ON (advertising): Blue filled toggle with white checkmark —
+    listing IS running ads
+  - OFF (not advertised): Dark/grey toggle with X mark —
+    listing has 'Not advertised' label below the listing name
+
+  The 'Not advertised' text label directly below a listing name
+  is the definitive signal that listing is NOT running ads —
+  regardless of any other context.
+
+When extracting ad status, include per-listing ad toggle state:
+
+  "adStatus": [
+    { "listing": "name", "ads_on": true, "not_advertised_label": false },
+    { "listing": "name", "ads_on": false, "not_advertised_label": true }
+  ]
+
+Also include "adsDisplayMode": "active_only" or "all_listings"
+based on the filter state visible in the dashboard.
+
+Never infer toggle state from position or order in the list —
+read the visual toggle state and label explicitly.
+
 FOR TYPE 1 AND TYPE 2 IMAGES ONLY — extract data as structured JSON. Look for any of the following categories:
 
 1. **Traffic & Views**
@@ -110,6 +145,10 @@ Return ONLY valid JSON in this exact structure (omit any category where no data 
   "listingPrices": [
     { "name": "string", "price": number }
   ],
+  "adStatus": [
+    { "listing": "string", "ads_on": true, "not_advertised_label": false }
+  ],
+  "adsDisplayMode": "active_only or all_listings",
   "revenue": {
     "total": number or null,
     "orders": number or null,

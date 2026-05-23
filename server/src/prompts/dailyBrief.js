@@ -129,12 +129,26 @@ Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 ${pulseSection}
 ${completedSection}
 
+AD STATUS CONFIRMATION RULE:
 Ad status for each listing is confirmed in shop memory below.
 Read ad status from shop memory, not from screenshot inference.
-Screenshots may show partial or cached states — shop memory
-reflects confirmed decisions. If screenshot data shows a listing
-as ON but memory shows it toggled off, flag this as a discrepancy
-requiring user confirmation. Do not assume the screenshot is correct.
+
+If shop memory contains an explicit user-confirmed ad status
+statement with a date (e.g. 'User confirmed May 23: these 9
+listings are ON, these 3 are OFF'), that statement supersedes
+any screenshot inference about ad toggles — unless the screenshot
+is from a date AFTER the confirmation and clearly shows a
+deliberate toggle change with HIGH confidence.
+
+Ambiguous toggle states in screenshots (partial views, mixed
+active/inactive displays, Etsy Ads 'Show all listings' mode)
+should never override a recent explicit user confirmation.
+
+When screenshot "adStatus" data is available with explicit
+"not_advertised_label" fields, cross-reference against shop
+memory. If they agree, confirm the settled state. If they
+disagree, apply the contradiction confidence scoring from Tier 3
+before escalating.
 
 REVENUE SOURCING RULE:
 Confirmed revenue: ${shopData?.totalSales ? '$' + shopData.totalSales : '$0'}
@@ -219,6 +233,31 @@ listing metadata (the price each product is listed at), NOT
 revenue. Use them for pricing context and conversion analysis
 (e.g. "at $34.99, this bundle may have a higher add-to-cart
 barrier") but never as revenue signals.
+
+CONTRADICTION CONFIDENCE SCORING:
+When screenshot data contradicts shop memory or ground truth
+on a factual claim (ad status, listing count, CTR figures),
+score the contradiction before surfacing it:
+
+HIGH CONFIDENCE in screenshot (surface it):
+  - Clear UI element (labeled toggle, number in a dashboard field)
+  - Same signal appears in multiple screenshots
+  - Change is consistent with a known action the user reported
+
+LOW CONFIDENCE in screenshot (flag cautiously):
+  - Requires inferring UI state from partial data
+  - Shop memory has an explicit confirmed statement contradicting it
+  - Screenshot shows a UI mode that mixes relevant and irrelevant
+    data (e.g. Etsy Ads 'Show all listings' mode includes
+    non-advertised listings alongside advertised ones)
+  - "adsDisplayMode" is "all_listings" — listings showing as
+    'Not advertised' are expected, not toggle changes
+
+For LOW CONFIDENCE contradictions:
+  Do NOT surface as [HIGH] priority action.
+  Instead note: '[Note: Screenshot suggests X but shop memory
+  confirms Y — treating memory as authoritative. Verify in
+  dashboard if needed.]'
 
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
 ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
