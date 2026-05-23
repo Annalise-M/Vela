@@ -150,6 +150,37 @@
   color: var(--color-coral);
 }
 
+/* --- Usage table --- */
+.usageTable {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+}
+
+.usageTable th {
+  text-align: left;
+  color: var(--color-muted);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.usageTable td {
+  padding: 0.375rem 0.5rem;
+  color: var(--color-dark);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.usageTable th:last-child,
+.usageTable td:last-child {
+  text-align: right;
+}
+
 /* --- Legal --- */
 .legal {
   font-family: var(--font-ui);

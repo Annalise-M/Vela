@@ -109,6 +109,7 @@ function AskVela({ brief }) {
       const body = {
         question: q || '[Images attached for analysis]',
         history: messages.map(m => ({ role: m.role, content: m.content })),
+        mode: 'general',
       };
       if (briefId) body.briefId = briefId;
       if (actionTexts.length > 0) body.actions = actionTexts;

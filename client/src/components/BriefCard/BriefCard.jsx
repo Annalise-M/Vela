@@ -405,6 +405,7 @@ function BriefChat({ markdown, actions, briefId, actionKeys }) {
         question: q,
         history: messages,
         briefId,
+        mode: 'brief',
       };
       if (actionTexts.length > 0) {
         body.actions = actionTexts;

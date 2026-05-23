@@ -183,6 +183,10 @@ async function dismissBrief(userId, briefId) {
   );
 }
 
+async function saveBriefSummary(briefId, summary) {
+  await query('UPDATE briefs SET brief_summary = $1 WHERE id = $2', [summary, briefId]);
+}
+
 async function getAllBriefEmbeddings(userId) {
   const { rows } = await query(
     'SELECT id, date, key_insights, embedding FROM briefs WHERE user_id = $1 AND embedding IS NOT NULL ORDER BY date DESC',
@@ -329,7 +333,7 @@ module.exports = {
   getListingPulseHistory, getListingExperiments,
   getExperiments, addExperiment, updateExperiment, deleteExperiment, getMilestones, achieveMilestone,
   getToken, getTokenByUserId, saveToken, getSettings, saveSetting,
-  saveBrief, getBriefs, dismissBrief, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
+  saveBrief, getBriefs, dismissBrief, saveBriefSummary, getAllBriefEmbeddings, getBriefCount, getLastBriefExtracted,
   getShopMemory, saveShopMemory, appendShopMemory,
   getActionState, saveActionComplete, deleteActionComplete,
   saveOAuthState, getOAuthState, deleteOAuthState,

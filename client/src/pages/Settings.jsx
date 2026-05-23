@@ -15,6 +15,7 @@ function Settings() {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [tokenStats, setTokenStats] = useState(null);
 
   useEffect(() => {
     apiFetch(`${API}/settings`)
@@ -24,6 +25,11 @@ function Settings() {
       })
       .then(setForm)
       .catch(err => setError(err.message));
+
+    apiFetch(`${API}/brief/debug/memory-stats`)
+      .then(res => res.ok ? res.json() : null)
+      .then(setTokenStats)
+      .catch(() => {});
   }, []);
 
   function update(key, value) {
@@ -286,6 +292,47 @@ function Settings() {
           </span>
         </div>
       </div>
+
+      {tokenStats && (
+        <div className={styles.panel}>
+          <h2 className={styles.panelTitle}>Token Usage (30 days)</h2>
+          <div className={styles.statusRow}>
+            <span className={styles.statusLabel}>Total cost</span>
+            <span className={styles.statusLabel}>{tokenStats.total_cost_30d}</span>
+          </div>
+          <div className={styles.statusRow}>
+            <span className={styles.statusLabel}>Briefs generated</span>
+            <span className={styles.statusLabel}>{tokenStats.total_briefs}</span>
+          </div>
+          <div className={styles.statusRow}>
+            <span className={styles.statusLabel}>Shop memory</span>
+            <span className={styles.statusLabel}>{tokenStats.shop_memory_words} words ({tokenStats.shop_memory_estimated_tokens} tokens)</span>
+          </div>
+          {tokenStats.token_usage_30d?.length > 0 && (
+            <table className={styles.usageTable}>
+              <thead>
+                <tr>
+                  <th>Call type</th>
+                  <th>Calls</th>
+                  <th>Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tokenStats.token_usage_30d.map(row => (
+                  <tr key={row.call_type}>
+                    <td>{row.call_type}</td>
+                    <td>{row.calls}</td>
+                    <td>${parseFloat(row.total_cost).toFixed(4)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {tokenStats.warning && (
+            <p className={styles.hint} style={{ color: 'var(--color-coral)', marginTop: '0.75rem' }}>{tokenStats.warning}</p>
+          )}
+        </div>
+      )}
 
       <div className={styles.panel}>
         <h2 className={styles.panelTitle}>Legal</h2>

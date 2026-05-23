@@ -1,8 +1,8 @@
 const Anthropic = require('@anthropic-ai/sdk');
-const { buildDailyBriefPrompt } = require('../prompts/dailyBrief');
+const { buildStaticInstructions, buildDynamicContext } = require('../prompts/dailyBrief');
 const { getShop, getActiveListings, getReceipts } = require('./etsyClient');
 const { getValidToken, getUserShopId } = require('../routes/auth');
-const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState, getShopMemory, saveTokenUsage } = require('../db/database');
+const { updateShopPulse, upsertListingPulse, achieveMilestone, getSettings, saveBrief, saveBriefSummary, getBriefs, getBriefCount, getExperiments, getListingPulse, getActionState, getShopMemory, saveTokenUsage } = require('../db/database');
 const { withRetry } = require('../utils/retry');
 const { validateBrief } = require('./briefValidator');
 const { buildMemoryContext, updateShopMemory } = require('./memoryService');
@@ -14,13 +14,25 @@ function logTokenUsage(label, response, extra = {}) {
   const usage = response.usage;
   if (!usage) return;
   const cost = (usage.input_tokens / 1000000) * 3 + (usage.output_tokens / 1000000) * 15;
+  const cacheStats = {};
+  if (usage.cache_creation_input_tokens) cacheStats.cache_creation = usage.cache_creation_input_tokens;
+  if (usage.cache_read_input_tokens) cacheStats.cache_read = usage.cache_read_input_tokens;
   console.log(`[${label} TOKEN USAGE]`, {
     input_tokens: usage.input_tokens,
     output_tokens: usage.output_tokens,
     total_tokens: usage.input_tokens + usage.output_tokens,
     estimated_cost: cost.toFixed(4) + ' USD',
+    ...cacheStats,
     ...extra,
   });
+  if (cacheStats.cache_creation || cacheStats.cache_read) {
+    console.log(`[CACHE STATS]`, {
+      cache_creation_input_tokens: usage.cache_creation_input_tokens || 0,
+      cache_read_input_tokens: usage.cache_read_input_tokens || 0,
+      input_tokens: usage.input_tokens,
+      cache_hit: (usage.cache_read_input_tokens || 0) > 0,
+    });
+  }
   return { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cost };
 }
 
@@ -173,7 +185,8 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     .filter(Boolean);
   const uniqueRecentSwaps = [...new Set(recentSwaps)];
 
-  const prompt = buildDailyBriefPrompt({
+  const staticInstructions = buildStaticInstructions();
+  const dynamicContext = buildDynamicContext({
     shopData,
     listings: tieredListings || listings,
     receipts,
@@ -193,7 +206,14 @@ async function generateBrief({ userId, screenshotAnalysis }) {
   const response = await withRetry(() => client.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 4096,
-    messages: [{ role: 'user', content: prompt }],
+    system: [
+      {
+        type: 'text',
+        text: staticInstructions,
+        cache_control: { type: 'ephemeral' },
+      },
+    ],
+    messages: [{ role: 'user', content: dynamicContext }],
   }));
 
   logTokenUsage('BRIEF', response);
@@ -234,6 +254,11 @@ async function generateBrief({ userId, screenshotAnalysis }) {
 
   await saveBrief(userId, brief);
 
+  // Generate brief summary via Haiku (async, non-blocking)
+  generateBriefSummary(brief.id, markdown).catch(err =>
+    console.error('Summary generation error (non-fatal):', err.message)
+  );
+
   // Async post-processing: insights, memory, tracking, cleanup
   extractAndEmbedInsights(userId, brief).catch(err =>
     console.error('Embedding error (non-fatal):', err.message)
@@ -253,6 +278,22 @@ async function generateBrief({ userId, screenshotAnalysis }) {
   );
 
   return brief;
+}
+
+async function generateBriefSummary(briefId, markdown) {
+  const summaryResponse = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 300,
+    messages: [{
+      role: 'user',
+      content: `Summarize this brief in under 150 words. Include: headline, top 3 key numbers, HIGH priority actions only. Plain text, no markdown headers, no bold.\n\nBrief:\n${markdown}`,
+    }],
+  });
+  const summary = summaryResponse.content[0]?.text?.trim();
+  if (summary) {
+    await saveBriefSummary(briefId, summary);
+    console.log(`[brief] Summary saved (${summary.length} chars)`);
+  }
 }
 
 async function pruneOldActions(userId) {

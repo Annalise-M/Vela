@@ -5,6 +5,8 @@ const { generateBrief, getBriefHistory } = require('../services/briefService');
 const { analyzeScreenshot } = require('../services/visionService');
 const { hashFile, getCached, setCached } = require('../services/screenshotCache');
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
+const { buildAskStaticInstructions } = require('../prompts/dailyBrief');
+const { resizeBase64ForVision } = require('../services/visionService');
 const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
 const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
@@ -230,31 +232,52 @@ const IMAGE_CONTEXT_PATTERNS = /\b(hero|listing|image|photo|mockup|canva|thumbna
 
 router.post('/ask', async (req, res) => {
   try {
-    const { briefMarkdown, question, history, actions, briefId, images } = req.body;
+    const { briefMarkdown, question, history, actions, briefId, images, mode } = req.body;
     if (!question) {
       return res.status(400).json({ error: 'question is required' });
     }
 
     const userId = req.session.userId;
     const hasImages = Array.isArray(images) && images.length > 0;
+    const askMode = mode || (briefMarkdown ? 'brief' : 'general');
 
-    // Always load shop memory for context
-    const shopMemory = await getShopMemory(userId);
-    const memoryContext = await buildMemoryContext(userId);
-
-    // Build context layers
+    // Build context based on mode
     const contextParts = [];
-    if (shopMemory?.content) {
-      contextParts.push(`## SHOP MEMORY\n${shopMemory.content}`);
-    }
-    if (briefMarkdown) {
-      contextParts.push(`## CURRENT BRIEF\n${briefMarkdown}`);
+
+    if (askMode === 'brief') {
+      // MODE: brief — BriefChat, scoped to the current brief
+      if (briefMarkdown) {
+        contextParts.push(`## CURRENT BRIEF\n${briefMarkdown}`);
+      }
+      // Compact: last 200 chars of shop memory for context
+      const shopMemory = await getShopMemory(userId);
+      if (shopMemory?.content) {
+        const tail = shopMemory.content.length > 200
+          ? '...' + shopMemory.content.slice(-200)
+          : shopMemory.content;
+        contextParts.push(`## SHOP MEMORY (recent)\n${tail}`);
+      }
     } else {
-      // No brief provided — add recent brief + full memory context
+      // MODE: general — AskVela, full shop context
+      const shopMemory = await getShopMemory(userId);
+      if (shopMemory?.content) {
+        contextParts.push(`## SHOP MEMORY\n${shopMemory.content}`);
+      }
+      const memoryContext = await buildMemoryContext(userId);
       if (memoryContext) contextParts.push(memoryContext);
-      const recentBriefs = await getBriefs(userId, { limit: 1 });
-      const latestBrief = recentBriefs[0]?.markdown;
-      if (latestBrief) contextParts.push(`## LATEST BRIEF\n${latestBrief}`);
+
+      // Use brief summary if available, otherwise full markdown or latest brief
+      if (briefMarkdown) {
+        contextParts.push(`## CURRENT BRIEF\n${briefMarkdown}`);
+      } else {
+        const recentBriefs = await getBriefs(userId, { limit: 1 });
+        const latest = recentBriefs[0];
+        if (latest?.brief_summary) {
+          contextParts.push(`## LATEST BRIEF SUMMARY\n${latest.brief_summary}`);
+        } else if (latest?.markdown) {
+          contextParts.push(`## LATEST BRIEF\n${latest.markdown}`);
+        }
+      }
     }
 
     const context = contextParts.length > 0
@@ -270,7 +293,10 @@ router.post('/ask', async (req, res) => {
 
     // Build user message — text-only or multimodal with images
     if (hasImages) {
-      const contentParts = images.slice(0, 4).map(img => ({
+      const resizedImages = await Promise.all(
+        images.slice(0, 4).map(img => resizeBase64ForVision(img.data, img.mediaType))
+      );
+      const contentParts = resizedImages.map(img => ({
         type: 'image',
         source: {
           type: 'base64',
@@ -284,145 +310,155 @@ router.post('/ask', async (req, res) => {
       messages.push({ role: 'user', content: question });
     }
 
-    const systemPrompt = `You are Vela, an AI shop intelligence agent for Etsy sellers. Be concise, actionable, and encouraging. Reference specific data when relevant. If the seller has no data yet, give helpful general guidance.
+    const staticAskPrompt = buildAskStaticInstructions();
 
-Briefs are immutable once generated — you cannot edit or rewrite a brief that has been created. If the user asks you to update, change, or add something to the brief, explain this clearly and offer the correct alternative:
-- If they're sharing new information: offer to note it in shop memory so the NEXT brief reflects it automatically.
-- If they completed an action: acknowledge it — the confirmation system will update the action state automatically.
-- If they want a fresh brief: they can generate a new brief from the dashboard.
-Never ask the user to re-upload images they already shared in this session. If you can see images, analyze them directly.
-
-${hasImages ? 'The user has attached images. Analyze them carefully and describe what you see. If the images show hero images, listing photos, or mockups, assess the framing style (feature-forward vs outcome/emotional-led), composition, and potential improvements.' : ''}
-
-${context}`;
+    const dynamicAskContext = [
+      hasImages ? 'The user has attached images. Analyze them carefully and describe what you see. If the images show hero images, listing photos, or mockups, assess the framing style (feature-forward vs outcome/emotional-led), composition, and potential improvements.' : '',
+      context,
+    ].filter(Boolean).join('\n\n');
 
     const response = await withRetry(() => ai.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 2048,
-      system: systemPrompt,
+      system: [
+        {
+          type: 'text',
+          text: staticAskPrompt,
+          cache_control: { type: 'ephemeral' },
+        },
+        {
+          type: 'text',
+          text: dynamicAskContext,
+        },
+      ],
       messages,
     }));
 
     console.log('[ASK TOKEN USAGE]', {
+      mode: askMode,
       input_tokens: response.usage?.input_tokens,
       output_tokens: response.usage?.output_tokens,
+      cache_creation: response.usage?.cache_creation_input_tokens || 0,
+      cache_read: response.usage?.cache_read_input_tokens || 0,
       had_images: hasImages,
       image_count: images?.length || 0,
     });
-    trackUsage(userId, hasImages ? 'ask_with_images' : 'ask', 'claude-sonnet-4-6', response);
+    trackUsage(userId, hasImages ? 'ask_with_images' : `ask_${askMode}`, 'claude-sonnet-4-6', response);
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
 
-    // If images were shared with relevant context, auto-write to shop memory
-    let imageMemoryWritten = false;
-    if (hasImages && IMAGE_CONTEXT_PATTERNS.test(question)) {
-      try {
-        const memoryExtract = await ai.messages.create({
-          model: 'claude-haiku-4-5-20251001',
-          max_tokens: 200,
-          system: 'Summarize Vela\'s image analysis into a single shop memory line (under 100 chars). Focus on: which listing, framing style, and key observation. Output ONLY the summary, nothing else.',
-          messages: [{ role: 'user', content: answer }],
-        });
-        console.log('[HAIKU TOKEN USAGE]', { call_type: 'image_memory_extraction', input_tokens: memoryExtract.usage?.input_tokens, output_tokens: memoryExtract.usage?.output_tokens });
-        trackUsage(userId, 'image_memory_extraction', 'claude-haiku-4-5-20251001', memoryExtract);
-        const summary = memoryExtract.content[0]?.text?.trim();
-        if (summary && summary.length < 300) {
-          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-          const memoryLine = `[${today}] Hero image review: ${summary}`;
-          await appendShopMemory(userId, memoryLine);
-          imageMemoryWritten = true;
-          // Check if memory needs compression after append
-          compressShopMemory(userId).catch(() => {});
-        }
-      } catch (err) {
-        console.error('[memory] Image memory extraction error (non-fatal):', err.message);
-      }
+    // Skip memory writes and confirmation detection in brief mode
+    if (askMode === 'brief') {
+      return res.json({ answer, memoryUpdated: false, completedActions: [], completedActionKeys: [] });
     }
 
-    // Check if the user's message confirms an action — log to shop memory + match action items + write DB
+    // Post-processing: image memory + confirmation detection in a single Haiku call
     let memoryUpdated = false;
     let completedActions = [];
     let completedActionKeys = [];
-    if (looksLikeConfirmation(question)) {
+    const needsImageMemory = hasImages && IMAGE_CONTEXT_PATTERNS.test(question);
+    const needsConfirmation = looksLikeConfirmation(question);
+
+    if (needsImageMemory || needsConfirmation) {
       try {
-        const hasActions = Array.isArray(actions) && actions.length > 0 && briefId;
+        const hasActions = needsConfirmation && Array.isArray(actions) && actions.length > 0 && briefId;
         const actionsList = hasActions
           ? actions.map((a, i) => `Action ${i}: ${a}`).join('\n')
           : '';
 
-        const extractPrompt = hasActions
-          ? `The user confirmed completing something. Do two things:
-1. Extract a short factual summary of what they confirmed (under 15 words).
-2. Match their message to the most relevant action items by topic and intent.
-
-A message about "coupons" or "auto-offers" matches an action about confirming auto-offer coupons.
-A message about "hero swap" or "Recipe Collection" matches an action about hero images.
-Be generous with matching — if the topic clearly relates to an action, include it.
-Return [] only if no action is recognizable.
+        // Build a single consolidated prompt
+        const promptParts = [];
+        if (needsImageMemory) {
+          promptParts.push('IMAGE_SUMMARY: Summarize the image analysis into a single shop memory line (under 100 chars). Focus on: which listing, framing style, key observation.');
+        }
+        if (needsConfirmation && hasActions) {
+          promptParts.push(`CONFIRMATION: The user confirmed completing something.
+1. Extract a short factual summary (under 15 words).
+2. Match to the most relevant action items by topic and intent. Be generous with matching.
 
 ACTION ITEMS:
 ${actionsList}
 
-Respond in this exact format (no other text):
+Format:
 SUMMARY: <summary>
-COMPLETED: <comma-separated indices, or "none">`
-          : 'Extract the confirmed action from the user message into a short factual summary (under 15 words). Output ONLY the summary, nothing else.';
+COMPLETED: <comma-separated indices, or "none">`);
+        } else if (needsConfirmation) {
+          promptParts.push('CONFIRMATION: Extract the confirmed action from the user message into a short factual summary (under 15 words).');
+        }
+
+        const systemPrompt = promptParts.join('\n\n') + '\n\nRespond with labeled sections matching what was requested. No other text.';
 
         const extractRes = await ai.messages.create({
           model: 'claude-haiku-4-5-20251001',
-          max_tokens: 150,
-          system: extractPrompt,
-          messages: [{ role: 'user', content: question }],
+          max_tokens: 250,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: needsImageMemory ? `User question: ${question}\n\nVela's response: ${answer}` : question }],
         });
-        console.log('[HAIKU TOKEN USAGE]', { call_type: 'confirmation_extraction', input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
-        trackUsage(userId, 'confirmation_extraction', 'claude-haiku-4-5-20251001', extractRes);
+        console.log('[HAIKU TOKEN USAGE]', { call_type: 'post_processing', input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
+        trackUsage(userId, 'ask_post_processing', 'claude-haiku-4-5-20251001', extractRes);
         const extractText = extractRes.content[0]?.text?.trim() || '';
 
-        let actionSummary;
-        if (hasActions && extractText.includes('SUMMARY:')) {
-          const summaryMatch = extractText.match(/SUMMARY:\s*(.+)/i);
-          const completedMatch = extractText.match(/COMPLETED:\s*(.+)/i);
-          actionSummary = summaryMatch?.[1]?.trim();
+        const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-          if (completedMatch) {
-            const raw = completedMatch[1].trim();
-            if (raw.toLowerCase() !== 'none') {
-              completedActions = raw.split(',')
-                .map(s => parseInt(s.trim(), 10))
-                .filter(n => !isNaN(n) && n >= 0 && n < actions.length);
-            }
+        // Handle image memory
+        if (needsImageMemory) {
+          const imgMatch = extractText.match(/IMAGE_SUMMARY:\s*(.+)/i);
+          const imgSummary = imgMatch?.[1]?.trim() || (needsConfirmation ? null : extractText.split('\n')[0]?.trim());
+          if (imgSummary && imgSummary.length < 300) {
+            await appendShopMemory(userId, `[${today}] Hero image review: ${imgSummary}`);
+            memoryUpdated = true;
           }
-        } else {
-          actionSummary = extractText;
         }
 
-        // Write to shop memory
-        if (actionSummary && actionSummary.length < 200) {
-          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-          const memoryLine = `[Confirmed ${today}] ${actionSummary}`;
-          await appendShopMemory(userId, memoryLine);
-          memoryUpdated = true;
-          console.log(`[memory] Appended confirmation: ${memoryLine}`);
-          // Check if memory needs compression after append
+        // Handle confirmation
+        if (needsConfirmation) {
+          let actionSummary;
+          if (hasActions && extractText.includes('SUMMARY:')) {
+            const summaryMatch = extractText.match(/SUMMARY:\s*(.+)/i);
+            const completedMatch = extractText.match(/COMPLETED:\s*(.+)/i);
+            actionSummary = summaryMatch?.[1]?.trim();
+            if (completedMatch) {
+              const raw = completedMatch[1].trim();
+              if (raw.toLowerCase() !== 'none') {
+                completedActions = raw.split(',')
+                  .map(s => parseInt(s.trim(), 10))
+                  .filter(n => !isNaN(n) && n >= 0 && n < actions.length);
+              }
+            }
+          } else if (!needsImageMemory) {
+            actionSummary = extractText;
+          } else {
+            const confMatch = extractText.match(/CONFIRMATION:\s*(.+)/i);
+            actionSummary = confMatch?.[1]?.trim();
+          }
+
+          if (actionSummary && actionSummary.length < 200) {
+            await appendShopMemory(userId, `[Confirmed ${today}] ${actionSummary}`);
+            memoryUpdated = true;
+            console.log(`[memory] Appended confirmation: ${actionSummary}`);
+          }
+
+          if (completedActions.length > 0 && briefId) {
+            for (const idx of completedActions) {
+              const text = actions[idx];
+              const key = actionKey(text);
+              await saveActionComplete(userId, briefId, key, text);
+              completedActionKeys.push(key);
+            }
+            console.log(`[actions] Saved ${completedActions.length} completed action(s) to DB for brief ${briefId}`);
+          }
+        }
+
+        // Compress if needed (once, after all appends)
+        if (memoryUpdated) {
           compressShopMemory(userId).catch(() => {});
         }
-
-        // Write completed actions to action_state DB
-        if (completedActions.length > 0 && briefId) {
-          for (const idx of completedActions) {
-            const text = actions[idx];
-            const key = actionKey(text);
-            await saveActionComplete(userId, briefId, key, text);
-            completedActionKeys.push(key);
-          }
-          console.log(`[actions] Saved ${completedActions.length} completed action(s) to DB for brief ${briefId}`);
-        }
       } catch (err) {
-        console.error('[memory] Confirmation extraction error (non-fatal):', err.message);
+        console.error('[memory] Post-processing error (non-fatal):', err.message);
       }
     }
 
-    res.json({ answer, memoryUpdated: memoryUpdated || imageMemoryWritten, completedActions, completedActionKeys });
+    res.json({ answer, memoryUpdated, completedActions, completedActionKeys });
   } catch (err) {
     console.error('Brief ask error:', err);
     res.status(500).json({ error: 'Failed to get answer' });
