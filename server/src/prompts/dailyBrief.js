@@ -21,16 +21,18 @@ function formatListings(listings) {
 }
 
 function buildDailyBriefPrompt({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, shopMemory }) {
+  // Confirmed listing count: settings override > API > listings array length
+  const confirmedListingCount = parseInt(settings?.active_listing_count) || shopData?.activeListings || listings?.length || null;
+
   // Validate screenshot listing counts against ground truth
   if (screenshotAnalysis) {
-    const groundTruthCount = shopData?.activeListings || listings?.length || null;
-    if (groundTruthCount && screenshotAnalysis.listingPerformance) {
+    if (confirmedListingCount && screenshotAnalysis.listingPerformance) {
       const visionCount = screenshotAnalysis.listingPerformance.length;
-      if (visionCount > groundTruthCount) {
+      if (visionCount > confirmedListingCount) {
         screenshotAnalysis._listingCountNote =
-          `Vision extracted ${visionCount} listings but ground truth is ${groundTruthCount}. ` +
-          'Vision count may include duplicates due to scroll position. Using ground truth count as authoritative.';
-        screenshotAnalysis.listingPerformance = screenshotAnalysis.listingPerformance.slice(0, groundTruthCount);
+          `Vision extracted ${visionCount} listings but confirmed count is ${confirmedListingCount}. ` +
+          'Extra rows may be drafts, inactive, or UI elements. Using confirmed count as authoritative.';
+        screenshotAnalysis.listingPerformance = screenshotAnalysis.listingPerformance.slice(0, confirmedListingCount);
       }
     }
   }
@@ -128,6 +130,17 @@ ${formatListings(listings)}
 Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 ${pulseSection}
 ${completedSection}
+
+SHOP INVENTORY — CONFIRMED:
+Active listings: ${confirmedListingCount || 'Unknown'}
+
+This is the authoritative listing count.
+Do not override from screenshot row counts,
+pagination totals, or inferred data.
+Screenshots may show additional rows for
+headers, drafts, expired listings, or
+UI elements — the confirmed count above
+is ground truth.
 
 AD STATUS CONFIRMATION RULE:
 Ad status for each listing is confirmed in shop memory below.
@@ -261,6 +274,7 @@ For LOW CONFIDENCE contradictions:
 
 Screenshots: ${screenshotAnalysis ? JSON.stringify(screenshotAnalysis) : 'None uploaded.'}
 ${screenshotAnalysis?._listingCountNote ? `Warning: ${screenshotAnalysis._listingCountNote}` : ''}
+${screenshotAnalysis?._listingCountMismatch ? `Warning: ${screenshotAnalysis._listingCountMismatch}` : ''}
 Previous briefs: ${previousBriefs?.length ? JSON.stringify(previousBriefs) : 'None.'}
 ${changesSection}
 `;

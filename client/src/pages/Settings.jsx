@@ -145,6 +145,20 @@ function Settings() {
         </div>
 
         <div className={styles.field}>
+          <label className={styles.label} htmlFor="active-listings">Active listings in your shop</label>
+          <input
+            id="active-listings"
+            className={styles.input}
+            type="number"
+            min="0"
+            value={form.activeListingCount || ''}
+            onChange={e => update('activeListingCount', e.target.value)}
+            placeholder="e.g. 12"
+          />
+          <p className={styles.hint}>Confirmed count prevents screenshot overcounting</p>
+        </div>
+
+        <div className={styles.field}>
           <label className={styles.label} htmlFor="notes">Notes</label>
           <textarea
             id="notes"

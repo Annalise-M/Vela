@@ -80,6 +80,7 @@ function numberTint(value) {
 }
 
 function BriefCard({ brief, onDismiss }) {
+  const [dismissed, setDismissed] = useState(false);
   const { headline, sections } = useMemo(() => parseBrief(brief.markdown), [brief.markdown]);
 
   const keyNumbersSection = sections.find(s => s.title.includes('KEY NUMBERS'));
@@ -180,12 +181,32 @@ function BriefCard({ brief, onDismiss }) {
     .map((k, i) => checkedKeys.has(k) ? i : -1)
     .filter(i => i >= 0);
 
+  const handleDismiss = async () => {
+    const dismissUrl = `${API}/brief/${brief.id}/dismiss`;
+    setDismissed(true);
+    if (onDismiss) onDismiss();
+    try {
+      const res = await apiFetch(dismissUrl, { method: 'POST' });
+      if (!res.ok) throw new Error(`Dismiss failed: ${res.status}`);
+    } catch (err) {
+      setDismissed(false);
+      console.error('Dismiss error:', err);
+    }
+  };
+
   const dateStr = new Date(brief.date).toLocaleDateString('en-US', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   });
 
+  if (dismissed) return null;
+
   return (
     <article className={styles.card} aria-label={`Brief for ${dateStr}`}>
+      {onDismiss && (
+        <button className={styles.dismissX} onClick={handleDismiss} title="Dismiss brief" aria-label="Dismiss brief">
+          &#x2715;
+        </button>
+      )}
       {/* Metadata bar */}
       <div className={styles.meta}>
         <span className={styles.metaDate}>{dateStr}</span>
@@ -310,9 +331,6 @@ function BriefCard({ brief, onDismiss }) {
 
       <BriefExport brief={brief} dateStr={dateStr} />
 
-      {onDismiss && (
-        <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss brief">Dismiss</button>
-      )}
     </article>
   );
 }

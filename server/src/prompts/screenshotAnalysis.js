@@ -171,6 +171,7 @@ Rules:
 - If the image is TYPE 3 or TYPE 4, return the short mockup/design JSON shown above — do NOT include revenue, adsPerformance, traffic, or conversion fields
 - Be precise — do not guess or hallucinate values
 - This screenshot may show a scrolled view of a shop. Do not count the same listing twice. If you see partial views of listings at the top or bottom of the screenshot (cut off), do not count them as separate listings. Report only the complete, fully visible listings.
+- Do not extract a total listing count from row counts or pagination numbers visible in screenshots. Etsy UI may include inactive, draft, or expired listings alongside active ones. Extract per-listing data (name, CTR, impressions) but leave total listing count determination to confirmed settings data.
 - Always include "imageType" in your response so downstream processing knows the image source type`;
 
 module.exports = { SCREENSHOT_ANALYSIS_PROMPT };

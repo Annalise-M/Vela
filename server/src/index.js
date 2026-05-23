@@ -65,6 +65,12 @@ app.use('/api/brief', requireAuth, briefRouter);
 app.use('/api/tracking', requireAuth, trackingRouter);
 app.use('/api/settings', requireAuth, settingsRouter);
 
+// Catch-all for unmatched /api routes — helps debug 404s
+app.all('/api/{*path}', (req, res) => {
+  console.warn('[404]', req.method, req.originalUrl);
+  res.status(404).json({ error: 'Not found', method: req.method, path: req.originalUrl });
+});
+
 (async () => {
   await migrate();
   app.listen(PORT, () => {

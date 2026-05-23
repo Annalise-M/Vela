@@ -447,26 +447,29 @@
   border-style: solid;
 }
 
-/* --- Dismiss --- */
-.dismiss {
-  display: block;
-  width: 100%;
-  padding: 0.875rem 0;
-  margin-top: 0.75rem;
-  font-family: var(--font-ui);
-  font-size: 0.625rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-muted);
+/* --- Dismiss X button (top-right) --- */
+.dismissX {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   background: none;
   border: none;
-  border-top: 1px solid var(--color-border);
   cursor: pointer;
-  transition: color 0.2s;
+  color: var(--color-muted);
+  font-size: 16px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: background 0.15s, color 0.15s;
+  z-index: 1;
 }
 
-.dismiss:hover {
+.dismissX:hover {
+  background: var(--color-border);
   color: var(--color-dark);
 }
 

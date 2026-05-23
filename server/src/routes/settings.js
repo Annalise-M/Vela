@@ -14,6 +14,7 @@ const keyMap = {
   sales_goal: 'salesGoal',
   goal_date: 'goalDate',
   visits_goal: 'visitsGoal',
+  active_listing_count: 'activeListingCount',
 };
 
 const reverseKeyMap = Object.fromEntries(

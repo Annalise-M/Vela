@@ -200,7 +200,7 @@ router.get('/history', async (req, res) => {
   }
 });
 
-router.patch('/:id/dismiss', async (req, res) => {
+router.post('/:id/dismiss', async (req, res) => {
   try {
     await dismissBrief(req.session.userId, req.params.id);
     res.json({ ok: true });

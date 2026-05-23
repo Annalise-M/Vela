@@ -147,6 +147,25 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     tieredListings = { active, stable };
   }
 
+  // Listing count mismatch check
+  const confirmedCount = parseInt(settings?.active_listing_count) || shopData?.activeListings || listings?.length || null;
+  if (confirmedCount && screenshotAnalysis) {
+    const extractedNames = new Set();
+    for (const l of (screenshotAnalysis.listingPerformance || [])) {
+      extractedNames.add((l.title || l.name || '').toLowerCase().trim());
+    }
+    for (const l of (screenshotAnalysis.adsPerformance?.listings || [])) {
+      extractedNames.add((l.title || l.name || '').toLowerCase().trim());
+    }
+    extractedNames.delete('');
+    if (extractedNames.size > confirmedCount) {
+      console.warn('[LISTING COUNT MISMATCH]', { extracted: extractedNames.size, confirmed: confirmedCount });
+      screenshotAnalysis._listingCountMismatch =
+        `Screenshot shows ${extractedNames.size} listings but shop has ${confirmedCount} confirmed active listings. ` +
+        'Treating confirmed count as authoritative. Extra rows may be drafts or inactive.';
+    }
+  }
+
   // Build dynamic constraints from DB for hard rules + validation
   const recentSwaps = experiments
     .filter(e => e.type === 'hero_swap' && e.date && (Date.now() - new Date(e.date).getTime()) / 86400000 < 14)
