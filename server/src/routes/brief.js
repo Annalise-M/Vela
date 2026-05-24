@@ -321,7 +321,7 @@ router.post('/ask', async (req, res) => {
     // Build user message — text-only or multimodal with images
     if (hasImages) {
       const resizedImages = await Promise.all(
-        images.slice(0, 4).map(img => resizeBase64ForVision(img.data, img.mediaType))
+        images.slice(0, 12).map(img => resizeBase64ForVision(img.data, img.mediaType))
       );
       const contentParts = resizedImages.map(img => ({
         type: 'image',

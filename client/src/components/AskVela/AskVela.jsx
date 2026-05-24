@@ -3,7 +3,7 @@ import { API, apiFetch } from '../../api';
 import { extractActions } from '../../utils/briefParsing';
 import styles from './AskVela.module.css';
 
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 12;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 function fileToBase64(file) {
