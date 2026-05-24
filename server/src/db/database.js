@@ -220,6 +220,39 @@ async function saveShopMemory(userId, content, briefCount) {
 async function appendShopMemory(userId, line) {
   const existing = await getShopMemory(userId);
   const content = existing?.content || '';
+  const lines = content.trimEnd().split('\n');
+
+  // Deduplicate: if the last line was written in the same minute and covers
+  // the same topic (same date prefix + similar keywords), replace it instead
+  // of appending. This consolidates rapid-fire messages about the same topic.
+  const datePrefix = line.match(/^\[([^\]]+)\]/)?.[1];
+  if (datePrefix && lines.length > 0) {
+    const lastLine = lines[lines.length - 1];
+    const lastPrefix = lastLine.match(/^\[([^\]]+)\]/)?.[1];
+    if (lastPrefix === datePrefix) {
+      // Same date prefix — check for topic overlap (shared listing name or keyword)
+      const lineWords = new Set(line.toLowerCase().replace(/[^\w\s]/g, '').split(/\s+/).filter(w => w.length > 4));
+      const lastWords = new Set(lastLine.toLowerCase().replace(/[^\w\s]/g, '').split(/\s+/).filter(w => w.length > 4));
+      const overlap = [...lineWords].filter(w => lastWords.has(w)).length;
+      if (overlap >= 3) {
+        // Replace last line with the newer, likely more complete one
+        // Keep whichever is longer (more detailed)
+        if (line.length >= lastLine.length) {
+          lines[lines.length - 1] = line;
+        }
+        const updated = lines.join('\n');
+        await query(`INSERT INTO shop_memory (user_id, content, brief_count, updated_at)
+          VALUES ($1, $2, 0, NOW())
+          ON CONFLICT (user_id) DO UPDATE SET
+            content = EXCLUDED.content,
+            updated_at = NOW()`,
+          [userId, updated]
+        );
+        return;
+      }
+    }
+  }
+
   const updated = content.trimEnd() + '\n' + line;
   await query(`INSERT INTO shop_memory (user_id, content, brief_count, updated_at)
     VALUES ($1, $2, 0, NOW())

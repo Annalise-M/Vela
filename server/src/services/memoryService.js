@@ -121,6 +121,7 @@ UPDATE THE MEMORY DOCUMENT. Rules:
 - Keep the document under ${MEMORY_WORD_LIMIT} words — be dense and specific, not verbose
 - Start with the shop name, "Last updated: [today's date] (Brief #${briefCount})"
 - Every claim must come from actual brief data or existing memory — never fabricate
+- A header with no content below it is worse than no entry at all. Either include the full section or omit it entirely. Never output skeleton placeholders.
 
 Output ONLY the updated memory document. No commentary, no markdown fences.`;
 
@@ -147,6 +148,36 @@ Output ONLY the updated memory document. No commentary, no markdown fences.`;
   }
 }
 
+// Check for skeleton headers (header with no content below it)
+function hasSkeletonHeaders(text) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#{1,4}\s+/.test(lines[i].trim())) {
+      const nextContentLine = lines.slice(i + 1).find(l => l.trim().length > 0);
+      if (!nextContentLine || /^#{1,4}\s+/.test(nextContentLine.trim())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const COMPRESS_SYSTEM = `Compress this shop memory to under ${MEMORY_WORD_LIMIT} words. Preserve:
+- All confirmed facts (swap dates, CTR readings, ad status decisions, hero image assessments)
+- All pattern observations with dates
+- All listing-specific framing assessments
+- All standing suppression instructions ("do not resurface", "suppress until")
+- The shop stage and milestone context
+
+Remove:
+- Redundant restatements of the same fact
+- Superseded assessments (if a newer CTR read exists, drop the older one)
+- Generic advice that isn't listing-specific
+
+HARD RULE: A header with no content below it is worse than no entry at all. Either preserve the full section with its content, or delete the section entirely. Never output skeleton placeholders like "## SECTION NAME" with nothing underneath.
+
+Return compressed memory only. No preamble.`;
+
 // Compress shop memory when it exceeds the threshold
 async function compressShopMemory(userId) {
   const memory = await getShopMemory(userId);
@@ -157,36 +188,49 @@ async function compressShopMemory(userId) {
 
   console.log(`[memory] Compressing: ${beforeWords} words exceeds ${MEMORY_COMPRESS_THRESHOLD} threshold`);
 
-  const response = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 2048,
-    system: `Compress this shop memory to under ${MEMORY_WORD_LIMIT} words. Preserve:
-- All confirmed facts (swap dates, CTR readings, ad status decisions, hero image assessments)
-- All pattern observations with dates
-- All listing-specific framing assessments
-- The shop stage and milestone context
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const systemPrompt = attempt === 0
+      ? COMPRESS_SYSTEM
+      : COMPRESS_SYSTEM + '\n\nCRITICAL: The previous compression attempt produced empty section headers. Every section header MUST have at least one line of content below it. If you cannot fill a section, omit it entirely.';
 
-Remove:
-- Redundant restatements of the same fact
-- Superseded assessments (if a newer CTR read exists, drop the older one)
-- Generic advice that isn't listing-specific
-
-Return compressed memory only. No preamble.`,
-    messages: [{ role: 'user', content: memory.content }],
-  });
-
-  const compressed = response.content[0]?.text?.trim();
-  if (compressed) {
-    const afterWords = wordCount(compressed);
-    await saveShopMemory(userId, compressed, memory.brief_count || 0);
-    console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words`);
+    const response = await client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: memory.content }],
+    });
 
     console.log('[HAIKU TOKEN USAGE]', {
-      call_type: 'memory_compression',
+      call_type: attempt === 0 ? 'memory_compression' : 'memory_compression_retry',
       input_tokens: response.usage?.input_tokens,
       output_tokens: response.usage?.output_tokens,
     });
     trackMemoryUsage(userId, 'memory_compression', 'claude-haiku-4-5-20251001', response);
+
+    const compressed = response.content[0]?.text?.trim();
+    if (!compressed) break;
+
+    if (hasSkeletonHeaders(compressed)) {
+      console.warn(`[memory] Compression attempt ${attempt + 1} produced skeleton headers — ${attempt === 0 ? 'retrying' : 'stripping them'}`);
+      if (attempt === 1) {
+        // Last resort: strip skeleton headers
+        const cleaned = compressed.split('\n').filter((line, i, arr) => {
+          if (!/^#{1,4}\s+/.test(line.trim())) return true;
+          const next = arr.slice(i + 1).find(l => l.trim().length > 0);
+          return next && !/^#{1,4}\s+/.test(next.trim());
+        }).join('\n');
+        const afterWords = wordCount(cleaned);
+        await saveShopMemory(userId, cleaned, memory.brief_count || 0);
+        console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words (cleaned)`);
+        return;
+      }
+      continue;
+    }
+
+    const afterWords = wordCount(compressed);
+    await saveShopMemory(userId, compressed, memory.brief_count || 0);
+    console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words`);
+    return;
   }
 }
 
