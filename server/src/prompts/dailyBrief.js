@@ -97,6 +97,20 @@ applicable when making swap recommendations. Apply these
 specifically — do not give generic swap advice when a
 specific framing diagnosis exists in memory for that listing.
 
+SWAP READ STATUS FROM MEMORY:
+Before flagging any hero swap read as "overdue" or generating
+an action to "pull swap results," check shop memory for lines
+containing "[listing name] swap read complete" for that listing.
+
+If shop memory contains a swap read completion line:
+- Do NOT flag the swap read as overdue or generate an action to pull it
+- Instead, reference the post-swap CTR result in KEY NUMBERS or PATTERNS
+- Assess whether the result warrants next steps (hold, revert, iterate)
+
+Lines saying "read critically overdue" or "overdue read" are
+superseded by any later "swap read complete" line for the same
+listing. The completion line is authoritative.
+
 ## TIER 3 RULES — SCREENSHOT INTERPRETATION
 
 Screenshot data includes an "imageType" field.

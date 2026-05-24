@@ -7,7 +7,7 @@ const { hashFile, getCached, setCached } = require('../services/screenshotCache'
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
 const { buildAskStaticInstructions } = require('../prompts/dailyBrief');
 const { resizeBase64ForVision } = require('../services/visionService');
-const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
+const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, upsertListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
 const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
@@ -218,13 +218,26 @@ const CONFIRMATION_PATTERNS = [
   /\b(done|did it|all set|took care of|went ahead|made the change|just did|can confirm)\b/i,
 ];
 
+// Swap read pattern — user reporting CTR results for a listing
+const SWAP_READ_PATTERN = /\b(ctr|click.through|clicks?)\b.*\b(\d+\.?\d*)\s*%/i;
+const LISTING_NAME_PATTERN = /\b(supplement tracker|ttc journey bundle|ttc bundle|recipe collection|nutrition system|wellness foundations|blood work tracker|workout tracker|cycle tracker|meal planner|fertility tracker)\b/i;
+
 function looksLikeConfirmation(text) {
   return CONFIRMATION_PATTERNS.some(p => p.test(text));
+}
+
+function looksLikeSwapRead(text) {
+  return SWAP_READ_PATTERN.test(text) && LISTING_NAME_PATTERN.test(text);
 }
 
 // Generate a stable key from action text for DB storage
 function actionKey(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
+}
+
+// Generate a canonical slug for a listing name
+function listingSlug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 }
 
 // Image-related keywords that trigger auto-memory write
@@ -455,6 +468,43 @@ COMPLETED: <comma-separated indices, or "none">`);
         }
       } catch (err) {
         console.error('[memory] Post-processing error (non-fatal):', err.message);
+      }
+    }
+
+    // Swap read detection — user reporting CTR results for a listing
+    if (looksLikeSwapRead(question)) {
+      try {
+        const listingMatch = question.match(LISTING_NAME_PATTERN);
+        const ctrMatch = question.match(/(\d+\.?\d*)\s*%/);
+        if (listingMatch && ctrMatch) {
+          const listing = listingMatch[1];
+          const ctr = parseFloat(ctrMatch[1]);
+          const slug = listingSlug(listing);
+          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+          // Write structured swap read result to shop memory
+          const signal = ctr >= 1.5 ? 'strong' : ctr >= 0.5 ? 'watch' : 'pause';
+          const memoryLine = `[${today}] ${listing} swap read complete: post-swap ${ctr}% CTR [${signal}].`;
+          await appendShopMemory(userId, memoryLine);
+          memoryUpdated = true;
+          console.log(`[memory] Swap read recorded: ${memoryLine}`);
+
+          // Update listing pulse with new CTR
+          await upsertListingPulse(userId, listing, ctr, signal);
+          console.log(`[listing_pulse] Updated ${listing}: ${ctr}% CTR [${signal}]`);
+
+          // Mark swap_read action as complete
+          const swapReadKey = `swap_read_${slug}`;
+          if (briefId) {
+            await saveActionComplete(userId, briefId, swapReadKey, `Pull ${listing} swap read`);
+            completedActionKeys.push(swapReadKey);
+            console.log(`[actions] Swap read complete: ${swapReadKey}`);
+          }
+
+          compressShopMemory(userId).catch(() => {});
+        }
+      } catch (err) {
+        console.error('[memory] Swap read processing error (non-fatal):', err.message);
       }
     }
 
