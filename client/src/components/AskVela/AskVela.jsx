@@ -121,7 +121,11 @@ function AskVela({ brief }) {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: data.answer || data.error,
+        memoryUpdated: data.memoryUpdated || false,
+      }]);
 
       if (data.completedActionKeys?.length > 0 && briefId) {
         window.dispatchEvent(new CustomEvent('vela-actions-updated', {
@@ -212,6 +216,7 @@ function AskVela({ brief }) {
                   <span className={styles.imageTag}>{m.imageCount} image{m.imageCount > 1 ? 's' : ''}</span>
                 )}
                 {m.content}
+                {m.memoryUpdated && <span className={styles.memoryNote}>Noted in shop memory</span>}
               </div>
             ))}
             {loading && <div className={`${styles.chatMsg} ${styles.chatAssistant}`}>Thinking...</div>}

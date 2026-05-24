@@ -97,19 +97,21 @@ applicable when making swap recommendations. Apply these
 specifically — do not give generic swap advice when a
 specific framing diagnosis exists in memory for that listing.
 
-SWAP READ STATUS FROM MEMORY:
-Before flagging any hero swap read as "overdue" or generating
-an action to "pull swap results," check shop memory for lines
-containing "[listing name] swap read complete" for that listing.
+HERO SWAP READ WINDOW RULES:
+Swap read status is calculated server-side and injected into
+Tier 1 as "HERO SWAP READ STATUS." Use those statuses exactly.
+Do NOT recalculate days elapsed or override these statuses.
 
-If shop memory contains a swap read completion line:
-- Do NOT flag the swap read as overdue or generate an action to pull it
-- Instead, reference the post-swap CTR result in KEY NUMBERS or PATTERNS
-- Assess whether the result warrants next steps (hold, revert, iterate)
+  MONITORING → Do not surface as action item at all.
+    Note in PATTERNS: "Swap live [date], read due [date]."
+  READ NOW → Surface as [MEDIUM] action item.
+  OVERDUE → Surface as [HIGH] action item.
+  COMPLETE → Do not resurface. Reference result in PATTERNS.
 
-Lines saying "read critically overdue" or "overdue read" are
-superseded by any later "swap read complete" line for the same
-listing. The completion line is authoritative.
+Any "overdue" or "read critically overdue" language in shop
+memory text is superseded by the server-calculated status.
+If Tier 1 says MONITORING, the swap is MONITORING regardless
+of what shop memory text says.
 
 ## TIER 3 RULES — SCREENSHOT INTERPRETATION
 
@@ -241,7 +243,7 @@ If any answer is no, revise before outputting.`;
 }
 
 // ─── DYNAMIC CONTEXT (per-call, never cached) ───
-function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, suppressions, shopMemory }) {
+function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, suppressions, shopMemory, swapStatus }) {
   // Confirmed listing count: settings override > API > listings array length
   const confirmedListingCount = parseInt(settings?.active_listing_count) || shopData?.activeListings || listings?.length || null;
 
@@ -328,7 +330,24 @@ function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis,
     changesSection += `\nCHANGES REPORTED BY SHOP OWNER:\n${manualChanges}\n\nAcknowledge these changes in the brief. If they represent experiments, reference the expected observation window.\n`;
   }
 
+  const today = new Date().toISOString().split('T')[0];
+
+  // ─── SWAP STATUS ───
+  let swapStatusSection = '';
+  if (swapStatus?.length > 0) {
+    const swapLines = swapStatus.map(s => {
+      if (s.readConfirmed) return `  ${s.listing}: COMPLETE — read confirmed, post-swap ${s.postSwapCtr || '?'}% CTR`;
+      if (s.daysElapsed < 3) return `  ${s.listing}: MONITORING — swap live ${s.swapDate}, read due ${s.monitoringUntil}. Do NOT surface as action.`;
+      if (s.daysElapsed < 5) return `  ${s.listing}: READ NOW — swap live ${s.swapDate}, ${s.daysElapsed} days elapsed. Surface as [MEDIUM].`;
+      return `  ${s.listing}: OVERDUE — swap live ${s.swapDate}, ${s.daysElapsed} days with no read. Surface as [HIGH].`;
+    });
+    swapStatusSection = `\nHERO SWAP READ STATUS (calculated server-side — authoritative):\n${swapLines.join('\n')}\n\nThese statuses override any "overdue" or "monitoring" language in shop memory. Use these statuses exactly — do not recalculate.`;
+  }
+
   return `## TODAY'S CONTEXT
+
+TODAY'S DATE: ${today}
+Use this date for ALL day calculations. Do not infer the date from screenshot timestamps or brief history.
 
 ${toneMap[tone] || toneMap.balanced}
 ${priorityFocus !== 'all' ? `Prioritize ${priorityFocus} insights.` : ''}
@@ -350,6 +369,7 @@ Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 ${pulseSection}
 ${completedSection}
 ${suppressionSection}
+${swapStatusSection}
 
 Active listings (confirmed): ${confirmedListingCount || 'Unknown'}
 Confirmed revenue: ${shopData?.totalSales ? '$' + shopData.totalSales : '$0'}

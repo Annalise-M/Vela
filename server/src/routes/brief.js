@@ -222,12 +222,26 @@ const CONFIRMATION_PATTERNS = [
 const SWAP_READ_PATTERN = /\b(ctr|click.through|clicks?)\b.*\b(\d+\.?\d*)\s*%/i;
 const LISTING_NAME_PATTERN = /\b(supplement tracker|ttc journey bundle|ttc bundle|recipe collection|nutrition system|wellness foundations|blood work tracker|workout tracker|cycle tracker|meal planner|fertility tracker)\b/i;
 
+// Swap frame pattern — user sharing a new hero frame/headline
+const SWAP_FRAME_PATTERN = /\b(frame|headline|hero says|hook is|went with|new image says|new hero|hero image|swapped to|image says)\b/i;
+
+// General shop-relevant content — triggers lightweight memory write
+const SHOP_CONTEXT_PATTERN = /\b(ctr|impressions|clicks|conversion|organic|revenue|orders?|sale|ad status|ads? on|ads? off|toggle|coupon|warm lead|favorit|seo|hero|swap|frame|listing)\b/i;
+
 function looksLikeConfirmation(text) {
   return CONFIRMATION_PATTERNS.some(p => p.test(text));
 }
 
 function looksLikeSwapRead(text) {
   return SWAP_READ_PATTERN.test(text) && LISTING_NAME_PATTERN.test(text);
+}
+
+function looksLikeSwapFrame(text) {
+  return SWAP_FRAME_PATTERN.test(text) && LISTING_NAME_PATTERN.test(text);
+}
+
+function looksLikeShopContext(text) {
+  return SHOP_CONTEXT_PATTERN.test(text);
 }
 
 // Generate a stable key from action text for DB storage
@@ -360,19 +374,15 @@ router.post('/ask', async (req, res) => {
 
     const answer = response.content[0]?.text || 'Sorry, I could not generate a response.';
 
-    // Skip memory writes and confirmation detection in brief mode
-    if (askMode === 'brief') {
-      return res.json({ answer, memoryUpdated: false, completedActions: [], completedActionKeys: [] });
-    }
-
-    // Post-processing: image memory + confirmation detection in a single Haiku call
+    // Post-processing runs for BOTH modes — reads are lightweight, writes are full
     let memoryUpdated = false;
     let completedActions = [];
     let completedActionKeys = [];
     const needsImageMemory = hasImages && IMAGE_CONTEXT_PATTERNS.test(question);
     const needsConfirmation = looksLikeConfirmation(question);
+    const needsShopContext = !needsConfirmation && !needsImageMemory && looksLikeShopContext(question);
 
-    if (needsImageMemory || needsConfirmation) {
+    if (needsImageMemory || needsConfirmation || needsShopContext) {
       try {
         const hasActions = needsConfirmation && Array.isArray(actions) && actions.length > 0 && briefId;
         const actionsList = hasActions
@@ -398,6 +408,9 @@ COMPLETED: <comma-separated indices, or "none">`);
         } else if (needsConfirmation) {
           promptParts.push('CONFIRMATION: Extract the confirmed action from the user message into a short factual summary (under 15 words).');
         }
+        if (needsShopContext) {
+          promptParts.push('SHOP_CONTEXT: The user shared shop-relevant information. Extract a concise dated memory note (under 100 chars) capturing the key fact. If the message is just a question with no new information, respond with SHOP_CONTEXT: none');
+        }
 
         const systemPrompt = promptParts.join('\n\n') + '\n\nRespond with labeled sections matching what was requested. No other text.';
 
@@ -407,7 +420,7 @@ COMPLETED: <comma-separated indices, or "none">`);
           system: systemPrompt,
           messages: [{ role: 'user', content: needsImageMemory ? `User question: ${question}\n\nVela's response: ${answer}` : question }],
         });
-        console.log('[HAIKU TOKEN USAGE]', { call_type: 'post_processing', input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
+        console.log('[HAIKU TOKEN USAGE]', { call_type: 'post_processing', mode: askMode, input_tokens: extractRes.usage?.input_tokens, output_tokens: extractRes.usage?.output_tokens });
         trackUsage(userId, 'ask_post_processing', 'claude-haiku-4-5-20251001', extractRes);
         const extractText = extractRes.content[0]?.text?.trim() || '';
 
@@ -462,12 +475,46 @@ COMPLETED: <comma-separated indices, or "none">`);
           }
         }
 
+        // Handle general shop context (no confirmation, no image — just new info)
+        if (needsShopContext) {
+          const ctxMatch = extractText.match(/SHOP_CONTEXT:\s*(.+)/i);
+          const ctxNote = ctxMatch?.[1]?.trim();
+          if (ctxNote && ctxNote.toLowerCase() !== 'none' && ctxNote.length < 300) {
+            await appendShopMemory(userId, `[${today}] ${ctxNote}`);
+            memoryUpdated = true;
+            console.log(`[memory] Shop context noted: ${ctxNote}`);
+          }
+        }
+
         // Compress if needed (once, after all appends)
         if (memoryUpdated) {
           compressShopMemory(userId).catch(() => {});
         }
       } catch (err) {
         console.error('[memory] Post-processing error (non-fatal):', err.message);
+      }
+    }
+
+    // Swap frame detection — user sharing a new hero frame/headline
+    if (looksLikeSwapFrame(question)) {
+      try {
+        const listingMatch = question.match(LISTING_NAME_PATTERN);
+        if (listingMatch) {
+          const listing = listingMatch[1];
+          const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          // Extract the frame text — look for quoted strings or text after frame keywords
+          const frameMatch = question.match(/['"\u201c\u201d]([^'"\u201c\u201d]{5,100})['"\u201c\u201d]/);
+          const frame = frameMatch?.[1] || question.replace(LISTING_NAME_PATTERN, '').replace(SWAP_FRAME_PATTERN, '').trim().slice(0, 100);
+          if (frame) {
+            const memoryLine = `[${today}] ${listing} hero frame: '${frame}'`;
+            await appendShopMemory(userId, memoryLine);
+            memoryUpdated = true;
+            console.log(`[memory] Swap frame recorded: ${memoryLine}`);
+            compressShopMemory(userId).catch(() => {});
+          }
+        }
+      } catch (err) {
+        console.error('[memory] Swap frame processing error (non-fatal):', err.message);
       }
     }
 

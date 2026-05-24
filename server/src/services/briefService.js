@@ -142,6 +142,80 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     console.log('[TIER 1 SUPPRESSIONS]', suppressions);
   }
 
+  // Compute swap status server-side (authoritative — not LLM-calculated)
+  const today = new Date();
+  const todayStr = today.toISOString().split('T')[0];
+  console.log('[BRIEF DATE]', todayStr);
+
+  // Gather swaps from experiments table + shop memory text
+  const swapStatus = [];
+  const swapsByListing = new Map();
+
+  // From experiments table
+  for (const exp of experiments) {
+    if (exp.type === 'hero_swap' && exp.listing && exp.date) {
+      const name = exp.listing;
+      const swapDate = new Date(exp.date);
+      if (!swapsByListing.has(name) || swapDate > swapsByListing.get(name).swapDate) {
+        swapsByListing.set(name, { listing: name, swapDate });
+      }
+    }
+  }
+
+  // Also parse swap dates from shop memory (e.g. "Hero swap live May 23")
+  const swapMemoryPattern = /([A-Z][a-zA-Z\s&]+?)(?::\s*|—\s*|\s+)(?:Hero swap|hero swap|swap)\s+(?:live|initiated|confirmed)\s+((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}(?:,?\s*\d{4})?)/gi;
+  let swapMemMatch;
+  while ((swapMemMatch = swapMemoryPattern.exec(memContent)) !== null) {
+    const name = swapMemMatch[1].trim().replace(/^-\s*/, '');
+    let dateStr = swapMemMatch[2].trim();
+    // Add current year if missing
+    if (!/\d{4}/.test(dateStr)) dateStr += `, ${today.getFullYear()}`;
+    const swapDate = new Date(dateStr);
+    if (!isNaN(swapDate.getTime())) {
+      if (!swapsByListing.has(name) || swapDate > swapsByListing.get(name).swapDate) {
+        swapsByListing.set(name, { listing: name, swapDate });
+      }
+    }
+  }
+
+  // Check for read confirmations in action_state and shop memory
+  const readConfirmedKeys = new Set(
+    completedActions
+      .filter(a => a.key?.startsWith('swap_read_'))
+      .map(a => a.key)
+  );
+  const readConfirmedInMemory = new Set();
+  const readMemPattern = /([A-Za-z\s&]+?)\s+swap read complete/gi;
+  let readMemMatch;
+  while ((readMemMatch = readMemPattern.exec(memContent)) !== null) {
+    readConfirmedInMemory.add(readMemMatch[1].trim().toLowerCase());
+  }
+
+  for (const [name, swap] of swapsByListing) {
+    const daysElapsed = Math.floor((today - swap.swapDate) / 86400000);
+    if (daysElapsed > 30) continue; // Old swaps, skip
+
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const readKey = `swap_read_${slug}`;
+    const readConfirmed = readConfirmedKeys.has(readKey) || readConfirmedInMemory.has(name.toLowerCase());
+
+    const monitoringUntil = new Date(swap.swapDate);
+    monitoringUntil.setDate(monitoringUntil.getDate() + 3);
+
+    swapStatus.push({
+      listing: name,
+      swapDate: swap.swapDate.toISOString().split('T')[0],
+      daysElapsed,
+      monitoringUntil: monitoringUntil.toISOString().split('T')[0],
+      readConfirmed,
+      status: readConfirmed ? 'COMPLETE' : daysElapsed < 3 ? 'MONITORING' : daysElapsed < 5 ? 'READ_NOW' : 'OVERDUE',
+    });
+  }
+
+  if (swapStatus.length > 0) {
+    console.log('[SWAP STATUS]', swapStatus.map(s => `${s.listing}: ${s.status} (${s.daysElapsed}d)`));
+  }
+
   // Tier listings by activity level for token efficiency
   let tieredListings = null;
   if (listings) {
@@ -217,6 +291,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     listingPulse,
     completedActions,
     suppressions,
+    swapStatus,
     shopMemory: shopMemoryRow?.content || null,
   });
 

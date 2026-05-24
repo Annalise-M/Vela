@@ -417,7 +417,11 @@ function BriefChat({ markdown, actions, briefId, actionKeys }) {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      setMessages(prev => [...prev, { role: 'assistant', content: data.answer || data.error }]);
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: data.answer || data.error,
+        memoryUpdated: data.memoryUpdated || false,
+      }]);
 
       // If server matched completed actions, notify BriefCard via event with keys
       if (data.completedActionKeys?.length > 0 && briefId) {
@@ -453,6 +457,7 @@ function BriefChat({ markdown, actions, briefId, actionKeys }) {
           {messages.map((m, i) => (
             <div key={i} className={`${styles.chatMsg} ${m.role === 'user' ? styles.chatUser : styles.chatAssistant}`}>
               {m.content}
+              {m.memoryUpdated && <span className={styles.memoryNote}>Noted in shop memory</span>}
             </div>
           ))}
           {loading && <div className={`${styles.chatMsg} ${styles.chatAssistant}`}>Thinking...</div>}
