@@ -112,18 +112,34 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     getShopMemory(userId),
   ]);
 
-  // Fetch completed actions from last 7 days (older ones are in shop_memory)
+  // Fetch completed actions from last 14 days (older ones are in shop_memory)
   let completedActions = [];
   try {
     const { rows } = await query(
-      `SELECT action_text FROM action_state
+      `SELECT action_key, action_text FROM action_state
        WHERE user_id = $1 AND status = 'complete'
-       AND confirmed_at >= NOW() - INTERVAL '7 days'`,
+       AND confirmed_at >= NOW() - INTERVAL '14 days'`,
       [userId]
     );
-    completedActions = rows.map(r => r.action_text).filter(Boolean);
+    completedActions = rows.filter(r => r.action_text).map(r => ({
+      key: r.action_key,
+      text: r.action_text,
+    }));
+    console.log('[TIER 1 COMPLETED ACTIONS]', completedActions.map(a => a.key));
   } catch (err) {
     console.error('[brief] Completed actions query error (non-fatal):', err.message);
+  }
+
+  // Extract standing suppression instructions from shop memory
+  let suppressions = [];
+  const memContent = shopMemoryRow?.content || '';
+  const suppressionPatterns = /^.*(?:do not resurface|do not re-surface|do not re-recommend|suppress until|stop suggesting|stop recommending).*$/gim;
+  let suppMatch;
+  while ((suppMatch = suppressionPatterns.exec(memContent)) !== null) {
+    suppressions.push(suppMatch[0].trim());
+  }
+  if (suppressions.length > 0) {
+    console.log('[TIER 1 SUPPRESSIONS]', suppressions);
   }
 
   // Tier listings by activity level for token efficiency
@@ -200,6 +216,7 @@ async function generateBrief({ userId, screenshotAnalysis }) {
     recentSwaps: uniqueRecentSwaps,
     listingPulse,
     completedActions,
+    suppressions,
     shopMemory: shopMemoryRow?.content || null,
   });
 

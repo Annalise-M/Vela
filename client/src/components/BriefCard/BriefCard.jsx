@@ -445,7 +445,7 @@ function BriefChat({ markdown, actions, briefId, actionKeys }) {
   return (
     <div className={styles.chatSection}>
       <div className={styles.chatHeader}>
-        <span className={styles.chatTitle}>Ask Vela</span>
+        <span className={styles.chatTitle}>Ask About This Brief</span>
         <button className={styles.chatCloseBtn} onClick={() => setOpen(false)} aria-label="Close chat">&times;</button>
       </div>
       {messages.length > 0 && (

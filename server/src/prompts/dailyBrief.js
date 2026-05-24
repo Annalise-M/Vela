@@ -183,9 +183,13 @@ Bullet list. One metric per bullet, short. Do NOT cram multiple listings into on
 ### 5. TODAY'S ACTIONS
 3-5 actions ranked [HIGH] [MEDIUM] [LOW]. Each must be:
 - Specific and doable in one sitting
-- Tied to actual data
+- Tied to actual data from today's screenshots, shop_state, or shop_memory signals
 - Compliant with ALL hard rules above
-- NOT a repeat of any completed action from Tier 1
+- NOT about any topic that appears in COMPLETED ACTIONS or STANDING SUPPRESSION INSTRUCTIONS
+- Do not generate actions from general Etsy best practice knowledge unless supported by a specific signal in today's data
+
+TOPIC MATCHING for completed/suppressed actions:
+A completed action about "coupon verification" means ALL coupon-related actions are done — regardless of exact wording. Match by topic, not by exact text. If ANY completed action or suppression mentions coupons, do not create coupon actions. Same for ad toggles, swap reads, hero builds, etc.
 
 ### 6. PATTERNS & MEMORY
 Reference accumulated understanding from shop memory.
@@ -208,8 +212,10 @@ Review every section you wrote. For each check:
    not inferred it from screenshots?
 4. For every listing I recommend a hero swap on, have I cited
    the specific framing assessment from shop memory if one exists?
-5. Have I avoided re-surfacing any action that appears in
-   Tier 1 completed actions?
+5. Have I avoided re-surfacing any action whose TOPIC appears in
+   Tier 1 completed actions or standing suppression instructions?
+   (Match by topic/subject, not by exact text. "Verify coupon status"
+   and "Confirm auto-offer coupons are active" are the SAME topic.)
 6. Have I treated ground truth and memory as authoritative,
    only using screenshots to surface new information on top?
 7. Have I confused a listingPrice with revenue? A dollar amount
@@ -221,7 +227,7 @@ If any answer is no, revise before outputting.`;
 }
 
 // ─── DYNAMIC CONTEXT (per-call, never cached) ───
-function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, shopMemory }) {
+function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis, previousBriefs, settings, memoryContext, recentSwaps, listingPulse, completedActions, suppressions, shopMemory }) {
   // Confirmed listing count: settings override > API > listings array length
   const confirmedListingCount = parseInt(settings?.active_listing_count) || shopData?.activeListings || listings?.length || null;
 
@@ -274,7 +280,16 @@ function buildDynamicContext({ shopData, listings, receipts, screenshotAnalysis,
   // ─── COMPLETED ACTIONS ───
   let completedSection = '';
   if (completedActions?.length > 0) {
-    completedSection = `\nCOMPLETED ACTIONS (do not re-surface as open items):\n${completedActions.map(a => `  - ${a}`).join('\n')}`;
+    const completedLines = completedActions.map(a =>
+      typeof a === 'string' ? `  - ${a}` : `  - [${a.key}] ${a.text}`
+    );
+    completedSection = `\nCOMPLETED ACTIONS — these topics are DONE. Do not re-surface them as action items under any priority level. If a completed action's topic appears in screenshot data, note the current state in KEY NUMBERS or PATTERNS but do NOT create a new action item for it.\n${completedLines.join('\n')}`;
+  }
+
+  // ─── STANDING SUPPRESSION INSTRUCTIONS ───
+  let suppressionSection = '';
+  if (suppressions?.length > 0) {
+    suppressionSection = `\nSTANDING SUPPRESSION INSTRUCTIONS (from shop owner — override normal action generation):\n${suppressions.map(s => `  - ${s}`).join('\n')}\n\nThese are permanent instructions. Do not generate action items that conflict with them. If a suppressed topic has new data, note it in PATTERNS & MEMORY but do NOT create an action item.`;
   }
 
   // ─── LISTING PULSE ───
@@ -320,6 +335,7 @@ ${formatListings(listings)}
 Orders: ${receipts ? JSON.stringify(receipts) : 'Not available.'}
 ${pulseSection}
 ${completedSection}
+${suppressionSection}
 
 Active listings (confirmed): ${confirmedListingCount || 'Unknown'}
 Confirmed revenue: ${shopData?.totalSales ? '$' + shopData.totalSales : '$0'}

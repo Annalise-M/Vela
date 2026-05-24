@@ -94,38 +94,45 @@ function detectChanges(current, previous) {
   const changes = [];
   const today = new Date().toISOString().split('T')[0];
 
-  // Extract active ad listing names from adsPerformance.listings arrays
-  const getAdListingNames = (data) => {
-    const listings = data?.adsPerformance?.listings || [];
-    return new Set(listings.map(l => (l.name || l.title || '').trim()).filter(Boolean));
-  };
+  // Only compare ad toggle state when the CURRENT extraction includes ads data.
+  // If the user uploaded listing manager screenshots (TYPE_2) instead of an ads
+  // dashboard (TYPE_1), the absence of adsPerformance is NOT evidence of toggles OFF.
+  const currentHasAdsData = current?.adsPerformance?.listings?.length > 0
+    || current?.adStatus?.length > 0;
 
-  const prevAds = getAdListingNames(previous);
-  const currAds = getAdListingNames(current);
+  if (currentHasAdsData) {
+    const getAdListingNames = (data) => {
+      const listings = data?.adsPerformance?.listings || [];
+      return new Set(listings.map(l => (l.name || l.title || '').trim()).filter(Boolean));
+    };
 
-  // Detect ad toggles OFF
-  for (const listing of prevAds) {
-    if (!currAds.has(listing)) {
-      changes.push({
-        type: 'ad_toggle',
-        listing,
-        description: 'Toggled OFF in Etsy Ads',
-        direction: 'off',
-        date: today,
-      });
+    const prevAds = getAdListingNames(previous);
+    const currAds = getAdListingNames(current);
+
+    // Detect ad toggles OFF
+    for (const listing of prevAds) {
+      if (!currAds.has(listing)) {
+        changes.push({
+          type: 'ad_toggle',
+          listing,
+          description: 'Toggled OFF in Etsy Ads',
+          direction: 'off',
+          date: today,
+        });
+      }
     }
-  }
 
-  // Detect ad toggles ON
-  for (const listing of currAds) {
-    if (!prevAds.has(listing)) {
-      changes.push({
-        type: 'ad_toggle',
-        listing,
-        description: 'Toggled ON in Etsy Ads',
-        direction: 'on',
-        date: today,
-      });
+    // Detect ad toggles ON
+    for (const listing of currAds) {
+      if (!prevAds.has(listing)) {
+        changes.push({
+          type: 'ad_toggle',
+          listing,
+          description: 'Toggled ON in Etsy Ads',
+          direction: 'on',
+          date: today,
+        });
+      }
     }
   }
 
