@@ -7,7 +7,7 @@ const { hashFile, getCached, setCached } = require('../services/screenshotCache'
 const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
 const { buildAskStaticInstructions } = require('../prompts/dailyBrief');
 const { resizeBase64ForVision } = require('../services/visionService');
-const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, upsertListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
+const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, upsertListingPulse, saveTokenUsage, getTokenUsageSummary, getSettings } = require('../db/database');
 const { buildMemoryContext, compressShopMemory, wordCount, PROTECTED_HEADER } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
@@ -276,8 +276,23 @@ router.post('/ask', async (req, res) => {
     const hasImages = Array.isArray(images) && images.length > 0;
     const askMode = mode || (briefMarkdown ? 'brief' : 'general');
 
+    // Fetch shop settings for identity context
+    const settings = await getSettings(userId);
+    const shopContextLines = [];
+    if (settings.shop_name) shopContextLines.push(`Shop: ${settings.shop_name}`);
+    if (settings.launch_date) {
+      const daysSinceLaunch = Math.floor((Date.now() - new Date(settings.launch_date).getTime()) / 86400000);
+      shopContextLines.push(`Launched: ${settings.launch_date} (Day ${daysSinceLaunch})`);
+    }
+    if (settings.niche) shopContextLines.push(`Niche: ${settings.niche}`);
+    if (settings.stage) shopContextLines.push(`Stage: ${settings.stage}`);
+    if (settings.notes) shopContextLines.push(`Seller notes: ${settings.notes}`);
+
     // Build context based on mode
     const contextParts = [];
+    if (shopContextLines.length > 0) {
+      contextParts.push(`## SHOP IDENTITY\n${shopContextLines.join('\n')}`);
+    }
 
     if (askMode === 'brief') {
       // MODE: brief — BriefChat, scoped to the current brief
