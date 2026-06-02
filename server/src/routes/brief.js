@@ -246,7 +246,7 @@ function looksLikeShopContext(text) {
 
 // Detect user corrections or ground-truth facts that should be protected
 const PROTECTED_FACT_PATTERN = /^(note:|remember:|actually:)/i;
-const PROTECTED_TOPIC_KEYWORDS = /\b(real customer|family order|test order|not a real|haven't purchased|has not purchased|didn't actually|isn't real revenue|fake order|gift order)\b/i;
+const PROTECTED_TOPIC_KEYWORDS = /\b(real customers?|family orders?|test orders?|not a real|haven't purchased|hasn't purchased|has not purchased|didn't actually|isn't real revenue|fake orders?|gift orders?)\b/i;
 
 function looksLikeProtectedFact(text) {
   return PROTECTED_FACT_PATTERN.test(text.trim()) || PROTECTED_TOPIC_KEYWORDS.test(text);
@@ -747,4 +747,5 @@ router.post('/debug/compress-memory', async (req, res) => {
   }
 });
 
+router._testHelpers = { looksLikeProtectedFact, looksLikeShopContext, looksLikeConfirmation };
 module.exports = router;

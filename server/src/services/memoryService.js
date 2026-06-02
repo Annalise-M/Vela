@@ -276,4 +276,4 @@ function trackMemoryUsage(userId, callType, model, response) {
   saveTokenUsage(userId, { callType, model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, estimatedCost: cost }).catch(() => {});
 }
 
-module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount, PROTECTED_HEADER };
+module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount, PROTECTED_HEADER, splitProtectedFacts, reinsertProtectedFacts };

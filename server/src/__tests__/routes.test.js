@@ -117,6 +117,50 @@ describe('experiment validation', () => {
   });
 });
 
+describe('protected fact detection', () => {
+  // Mirror the patterns from brief.js
+  const PROTECTED_FACT_PATTERN = /^(note:|remember:|actually:)/i;
+  const PROTECTED_TOPIC_KEYWORDS = /\b(real customers?|family orders?|test orders?|not a real|haven't purchased|hasn't purchased|has not purchased|didn't actually|isn't real revenue|fake orders?|gift orders?)\b/i;
+
+  function looksLikeProtectedFact(text) {
+    return PROTECTED_FACT_PATTERN.test(text.trim()) || PROTECTED_TOPIC_KEYWORDS.test(text);
+  }
+
+  it('detects "note:" prefix', () => {
+    expect(looksLikeProtectedFact('note: all orders so far are from family')).toBe(true);
+    expect(looksLikeProtectedFact('Note: Cindy is not a real customer')).toBe(true);
+  });
+
+  it('detects "remember:" prefix', () => {
+    expect(looksLikeProtectedFact('remember: revenue is $0 from real customers')).toBe(true);
+  });
+
+  it('detects "actually:" prefix', () => {
+    expect(looksLikeProtectedFact('actually: those orders are from my mom')).toBe(true);
+  });
+
+  it('detects ground-truth keywords', () => {
+    expect(looksLikeProtectedFact('those are family orders, not real')).toBe(true);
+    expect(looksLikeProtectedFact('that was a test order')).toBe(true);
+    expect(looksLikeProtectedFact('Cindy has not purchased yet')).toBe(true);
+    expect(looksLikeProtectedFact("she hasn't purchased anything")).toBe(true);
+    expect(looksLikeProtectedFact("that isn't real revenue")).toBe(true);
+    expect(looksLikeProtectedFact('it was a gift order from my sister')).toBe(true);
+  });
+
+  it('does not flag normal shop context', () => {
+    expect(looksLikeProtectedFact('CTR is 2.3% on the supplement tracker')).toBe(false);
+    expect(looksLikeProtectedFact('I swapped the hero image today')).toBe(false);
+    expect(looksLikeProtectedFact('got 15 visits yesterday')).toBe(false);
+    expect(looksLikeProtectedFact('turned ads on for the bundle')).toBe(false);
+  });
+
+  it('does not flag questions', () => {
+    expect(looksLikeProtectedFact('should I swap the hero?')).toBe(false);
+    expect(looksLikeProtectedFact('what does my CTR look like?')).toBe(false);
+  });
+});
+
 describe('brief rate limiting logic', () => {
   it('counts briefs from today only', () => {
     const todayStart = new Date();

@@ -75,8 +75,9 @@ describe('Settings', () => {
   it('saves settings on button click', async () => {
     const user = userEvent.setup();
     global.fetch = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(mockSettings) })
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(mockSettings) })        // GET /settings
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) })                  // GET /debug/memory-stats
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });   // POST /settings/save
 
     renderSettings();
     await waitFor(() => screen.getByText('Save Settings'));

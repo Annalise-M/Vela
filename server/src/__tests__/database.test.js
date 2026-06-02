@@ -213,6 +213,66 @@ describe('achieveMilestone', () => {
   });
 });
 
+describe('appendShopMemory', () => {
+  it('appends line to existing content', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ content: '## SHOP IDENTITY\nExisting content' }] }) // getShopMemory
+      .mockResolvedValueOnce({ rows: [] }); // upsert
+    await db.appendShopMemory(USER_ID, '[Jun 2] New note');
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    const savedContent = mockQuery.mock.calls[1][1][1];
+    expect(savedContent).toContain('Existing content');
+    expect(savedContent).toContain('[Jun 2] New note');
+  });
+
+  it('creates PROTECTED FACTS section when protected=true and none exists', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ content: '## SHOP IDENTITY\nShop info' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await db.appendShopMemory(USER_ID, '[Jun 2] Orders are from family', { protected: true });
+    const savedContent = mockQuery.mock.calls[1][1][1];
+    expect(savedContent).toContain('## PROTECTED FACTS');
+    expect(savedContent).toContain('Orders are from family');
+    // Protected section should be at the top
+    expect(savedContent.indexOf('## PROTECTED FACTS')).toBeLessThan(savedContent.indexOf('## SHOP IDENTITY'));
+  });
+
+  it('appends to existing PROTECTED FACTS section', async () => {
+    const existing = '## PROTECTED FACTS\n[Jun 1] First fact\n\n## SHOP IDENTITY\nShop info';
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ content: existing }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await db.appendShopMemory(USER_ID, '[Jun 2] Second fact', { protected: true });
+    const savedContent = mockQuery.mock.calls[1][1][1];
+    expect(savedContent).toContain('[Jun 1] First fact');
+    expect(savedContent).toContain('[Jun 2] Second fact');
+    expect(savedContent).toContain('## SHOP IDENTITY');
+  });
+
+  it('does not put normal appends into PROTECTED FACTS', async () => {
+    const existing = '## PROTECTED FACTS\n[Jun 1] Protected fact\n\n## SHOP IDENTITY\nInfo';
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ content: existing }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await db.appendShopMemory(USER_ID, '[Jun 2] Regular note');
+    const savedContent = mockQuery.mock.calls[1][1][1];
+    // Regular note should be appended at the end, not inside protected section
+    const protectedEnd = savedContent.indexOf('## SHOP IDENTITY');
+    const notePos = savedContent.lastIndexOf('[Jun 2] Regular note');
+    expect(notePos).toBeGreaterThan(protectedEnd);
+  });
+
+  it('handles protected append to empty memory', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ content: '' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await db.appendShopMemory(USER_ID, '[Jun 2] First protected fact', { protected: true });
+    const savedContent = mockQuery.mock.calls[1][1][1];
+    expect(savedContent).toContain('## PROTECTED FACTS');
+    expect(savedContent).toContain('First protected fact');
+  });
+});
+
 describe('OAuth state helpers', () => {
   it('saveOAuthState deletes expired then inserts', async () => {
     mockQuery.mockResolvedValue({ rows: [] });
