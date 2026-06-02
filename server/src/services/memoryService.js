@@ -7,6 +7,31 @@ const client = new Anthropic();
 
 const MEMORY_WORD_LIMIT = 800;
 const MEMORY_COMPRESS_THRESHOLD = 900;
+const PROTECTED_HEADER = '## PROTECTED FACTS';
+
+// Extract the PROTECTED FACTS section from memory text (returns { protectedBlock, rest })
+function splitProtectedFacts(text) {
+  if (!text) return { protectedBlock: '', rest: '' };
+  const idx = text.indexOf(PROTECTED_HEADER);
+  if (idx === -1) return { protectedBlock: '', rest: text };
+
+  // Find the next ## header after PROTECTED FACTS to know where it ends
+  const afterHeader = text.indexOf('\n', idx);
+  if (afterHeader === -1) return { protectedBlock: text.slice(idx), rest: text.slice(0, idx).trimEnd() };
+
+  const nextSection = text.indexOf('\n## ', afterHeader + 1);
+  const protectedBlock = nextSection === -1
+    ? text.slice(idx).trimEnd()
+    : text.slice(idx, nextSection).trimEnd();
+  const rest = (text.slice(0, idx) + (nextSection === -1 ? '' : text.slice(nextSection))).trim();
+  return { protectedBlock, rest };
+}
+
+// Rebuild memory with protected facts at the top
+function reinsertProtectedFacts(protectedBlock, body) {
+  if (!protectedBlock) return body;
+  return protectedBlock + '\n\n' + body;
+}
 
 function wordCount(text) {
   if (!text) return 0;
@@ -94,6 +119,7 @@ async function updateShopMemory(userId, brief) {
   ]);
 
   const existingMemory = currentMemory?.content || '';
+  const { protectedBlock, rest: narrativeMemory } = splitProtectedFacts(existingMemory);
 
   const experimentSummary = experiments.slice(0, 15).map(e => {
     const status = e.confirmed ? 'confirmed' : 'pending';
@@ -103,7 +129,8 @@ async function updateShopMemory(userId, brief) {
 
   const prompt = `You maintain a rolling memory document for an Etsy shop intelligence agent called Vela. This memory is the agent's cumulative understanding of the shop — it compounds with every brief.
 
-${existingMemory ? `CURRENT MEMORY:\n${existingMemory}` : 'No existing memory — this is the first brief. Build the initial memory from scratch.'}
+${narrativeMemory ? `CURRENT MEMORY:\n${narrativeMemory}` : 'No existing memory — this is the first brief. Build the initial memory from scratch.'}
+${protectedBlock ? `\nNOTE: A PROTECTED FACTS section exists but is managed separately. Do NOT include or rewrite it — it will be reattached automatically.` : ''}
 
 NEW BRIEF JUST GENERATED (Brief #${briefCount}):
 ${brief.markdown}
@@ -131,10 +158,13 @@ Output ONLY the updated memory document. No commentary, no markdown fences.`;
     messages: [{ role: 'user', content: prompt }],
   }));
 
-  const updatedMemory = response.content
+  const rawMemory = response.content
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('');
+
+  // Reattach protected facts — they were excluded from the rewrite prompt
+  const updatedMemory = reinsertProtectedFacts(protectedBlock, rawMemory);
 
   await saveShopMemory(userId, updatedMemory, briefCount);
   trackMemoryUsage(userId, 'memory_update', 'claude-sonnet-4-6', response);
@@ -174,6 +204,8 @@ Remove:
 - Superseded assessments (if a newer CTR read exists, drop the older one)
 - Generic advice that isn't listing-specific
 
+CRITICAL: NEVER compress, rewrite, or remove content under the "## PROTECTED FACTS" section. Copy it verbatim into the output. If the full document exceeds the word limit, compress narrative sections only — protected facts do not count toward the limit.
+
 HARD RULE: A header with no content below it is worse than no entry at all. Either preserve the full section with its content, or delete the section entirely. Never output skeleton placeholders like "## SECTION NAME" with nothing underneath.
 
 Return compressed memory only. No preamble.`;
@@ -183,21 +215,24 @@ async function compressShopMemory(userId) {
   const memory = await getShopMemory(userId);
   if (!memory?.content) return;
 
-  const beforeWords = wordCount(memory.content);
+  // Strip protected facts before word count check and compression — they're exempt
+  const { protectedBlock, rest: narrativeContent } = splitProtectedFacts(memory.content);
+  const beforeWords = wordCount(narrativeContent);
   if (beforeWords <= MEMORY_COMPRESS_THRESHOLD) return;
 
-  console.log(`[memory] Compressing: ${beforeWords} words exceeds ${MEMORY_COMPRESS_THRESHOLD} threshold`);
+  console.log(`[memory] Compressing: ${beforeWords} narrative words exceeds ${MEMORY_COMPRESS_THRESHOLD} threshold${protectedBlock ? ' (protected facts excluded from count)' : ''}`);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const systemPrompt = attempt === 0
       ? COMPRESS_SYSTEM
       : COMPRESS_SYSTEM + '\n\nCRITICAL: The previous compression attempt produced empty section headers. Every section header MUST have at least one line of content below it. If you cannot fill a section, omit it entirely.';
 
+    // Only send narrative content to compression — protected facts are reattached after
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 2048,
       system: systemPrompt,
-      messages: [{ role: 'user', content: memory.content }],
+      messages: [{ role: 'user', content: narrativeContent }],
     });
 
     console.log('[HAIKU TOKEN USAGE]', {
@@ -220,7 +255,7 @@ async function compressShopMemory(userId) {
           return next && !/^#{1,4}\s+/.test(next.trim());
         }).join('\n');
         const afterWords = wordCount(cleaned);
-        await saveShopMemory(userId, cleaned, memory.brief_count || 0);
+        await saveShopMemory(userId, reinsertProtectedFacts(protectedBlock, cleaned), memory.brief_count || 0);
         console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words (cleaned)`);
         return;
       }
@@ -228,7 +263,7 @@ async function compressShopMemory(userId) {
     }
 
     const afterWords = wordCount(compressed);
-    await saveShopMemory(userId, compressed, memory.brief_count || 0);
+    await saveShopMemory(userId, reinsertProtectedFacts(protectedBlock, compressed), memory.brief_count || 0);
     console.log(`[MEMORY COMPRESSION] ${beforeWords} words -> ${afterWords} words`);
     return;
   }
@@ -241,4 +276,4 @@ function trackMemoryUsage(userId, callType, model, response) {
   saveTokenUsage(userId, { callType, model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, estimatedCost: cost }).catch(() => {});
 }
 
-module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount };
+module.exports = { buildMemoryContext, updateShopMemory, compressShopMemory, wordCount, PROTECTED_HEADER };

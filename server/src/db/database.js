@@ -217,9 +217,36 @@ async function saveShopMemory(userId, content, briefCount) {
   );
 }
 
-async function appendShopMemory(userId, line) {
+const PROTECTED_HEADER = '## PROTECTED FACTS';
+
+async function appendShopMemory(userId, line, opts = {}) {
   const existing = await getShopMemory(userId);
   const content = existing?.content || '';
+
+  // Protected facts go into the dedicated section
+  if (opts.protected) {
+    const idx = content.indexOf(PROTECTED_HEADER);
+    let updated;
+    if (idx === -1) {
+      // Create the section at the top of the document
+      updated = PROTECTED_HEADER + '\n' + line + '\n\n' + content.trimEnd();
+    } else {
+      // Append inside the existing protected section (after the header line)
+      const headerEnd = content.indexOf('\n', idx);
+      const nextSection = content.indexOf('\n## ', headerEnd + 1);
+      const insertAt = nextSection === -1 ? content.length : nextSection;
+      updated = content.slice(0, insertAt).trimEnd() + '\n' + line + '\n' + (nextSection === -1 ? '' : content.slice(nextSection));
+    }
+    await query(`INSERT INTO shop_memory (user_id, content, brief_count, updated_at)
+      VALUES ($1, $2, 0, NOW())
+      ON CONFLICT (user_id) DO UPDATE SET
+        content = EXCLUDED.content,
+        updated_at = NOW()`,
+      [userId, updated.trim()]
+    );
+    return;
+  }
+
   const lines = content.trimEnd().split('\n');
 
   // Deduplicate: if the last line was written in the same minute and covers

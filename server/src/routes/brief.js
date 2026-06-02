@@ -8,7 +8,7 @@ const { mergeExtracted, detectChanges } = require('../services/mergeExtracted');
 const { buildAskStaticInstructions } = require('../prompts/dailyBrief');
 const { resizeBase64ForVision } = require('../services/visionService');
 const { getBriefs, dismissBrief, getLastBriefExtracted, addExperiment, getShopMemory, appendShopMemory, getActionState, saveActionComplete, deleteActionComplete, getListingPulse, upsertListingPulse, saveTokenUsage, getTokenUsageSummary } = require('../db/database');
-const { buildMemoryContext, compressShopMemory, wordCount } = require('../services/memoryService');
+const { buildMemoryContext, compressShopMemory, wordCount, PROTECTED_HEADER } = require('../services/memoryService');
 const { withRetry } = require('../utils/retry');
 
 const ai = new Anthropic();
@@ -244,6 +244,14 @@ function looksLikeShopContext(text) {
   return SHOP_CONTEXT_PATTERN.test(text);
 }
 
+// Detect user corrections or ground-truth facts that should be protected
+const PROTECTED_FACT_PATTERN = /^(note:|remember:|actually:)/i;
+const PROTECTED_TOPIC_KEYWORDS = /\b(real customer|family order|test order|not a real|haven't purchased|has not purchased|didn't actually|isn't real revenue|fake order|gift order)\b/i;
+
+function looksLikeProtectedFact(text) {
+  return PROTECTED_FACT_PATTERN.test(text.trim()) || PROTECTED_TOPIC_KEYWORDS.test(text);
+}
+
 // Generate a stable key from action text for DB storage
 function actionKey(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
@@ -409,7 +417,9 @@ COMPLETED: <comma-separated indices, or "none">`);
           promptParts.push('CONFIRMATION: Extract the confirmed action from the user message into a short factual summary (under 15 words).');
         }
         if (needsShopContext) {
-          promptParts.push('SHOP_CONTEXT: The user shared shop-relevant information. Extract a concise dated memory note (under 100 chars) capturing the key fact. If the message is just a question with no new information, respond with SHOP_CONTEXT: none');
+          promptParts.push(`SHOP_CONTEXT: The user shared shop-relevant information. Extract a concise dated memory note (under 100 chars) capturing the key fact. If the message is just a question with no new information, respond with SHOP_CONTEXT: none
+
+If the user is correcting a previous assumption or providing ground-truth facts about orders, customers, or revenue (e.g. "those orders were from family", "Cindy hasn't purchased yet", or messages starting with "note:", "remember:", "actually:"), prefix your response with PROTECTED: instead of SHOP_CONTEXT:. These facts must never be lost.`);
         }
 
         const systemPrompt = promptParts.join('\n\n') + '\n\nRespond with labeled sections matching what was requested. No other text.';
@@ -477,12 +487,32 @@ COMPLETED: <comma-separated indices, or "none">`);
 
         // Handle general shop context (no confirmation, no image — just new info)
         if (needsShopContext) {
+          // Check for PROTECTED facts first (Haiku-flagged or pattern-detected)
+          const protectedMatch = extractText.match(/PROTECTED:\s*(.+)/i);
           const ctxMatch = extractText.match(/SHOP_CONTEXT:\s*(.+)/i);
-          const ctxNote = ctxMatch?.[1]?.trim();
-          if (ctxNote && ctxNote.toLowerCase() !== 'none' && ctxNote.length < 300) {
-            await appendShopMemory(userId, `[${today}] ${ctxNote}`);
-            memoryUpdated = true;
-            console.log(`[memory] Shop context noted: ${ctxNote}`);
+
+          if (protectedMatch) {
+            const fact = protectedMatch[1].trim();
+            if (fact.length < 300) {
+              await appendShopMemory(userId, `[${today}] ${fact}`, { protected: true });
+              memoryUpdated = true;
+              console.log(`[memory] Protected fact saved: ${fact}`);
+            }
+          } else if (looksLikeProtectedFact(question)) {
+            // Fallback: user message itself looks like a correction even if Haiku didn't flag it
+            const ctxNote = ctxMatch?.[1]?.trim();
+            if (ctxNote && ctxNote.toLowerCase() !== 'none' && ctxNote.length < 300) {
+              await appendShopMemory(userId, `[${today}] ${ctxNote}`, { protected: true });
+              memoryUpdated = true;
+              console.log(`[memory] Protected fact saved (pattern-detected): ${ctxNote}`);
+            }
+          } else {
+            const ctxNote = ctxMatch?.[1]?.trim();
+            if (ctxNote && ctxNote.toLowerCase() !== 'none' && ctxNote.length < 300) {
+              await appendShopMemory(userId, `[${today}] ${ctxNote}`);
+              memoryUpdated = true;
+              console.log(`[memory] Shop context noted: ${ctxNote}`);
+            }
           }
         }
 
